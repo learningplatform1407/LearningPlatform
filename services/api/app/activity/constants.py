@@ -6,6 +6,7 @@ class ActivityKind(StrEnum):
     LESSON_COMPLETED = "lesson_completed"
     STREAK_MILESTONE = "streak_milestone"
     CHALLENGE_COMPLETED = "challenge_completed"
+    PLAN_COMPLETED = "plan_completed"
 
 
 # Streak lengths worth telling your followers about. Past the last one,

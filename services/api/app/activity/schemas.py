@@ -33,3 +33,7 @@ class ActivityEventResponse(BaseModel):
     # challenge_completed; `score_percent` is the author's own.
     opponent: ActivityActorResponse | None = None
     opponent_score_percent: float | None = None
+    # plan_completed. The book's title is read now, like a lesson's.
+    book_id: UUID | None = None
+    book_title: str | None = None
+    lesson_count: int | None = None

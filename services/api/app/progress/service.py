@@ -19,6 +19,7 @@ from app.activity.constants import ActivityKind
 from app.activity.recording import record_event
 from app.common.hierarchy import load_content_tree
 from app.documents.models import Document
+from app.learning_plans.recording import tick_passed_lesson
 from app.progress.constants import LESSON_COMPLETION_THRESHOLD
 from app.progress.models import QuestionFavourite, QuestionProgress
 from app.progress.schemas import (
@@ -276,6 +277,25 @@ def get_lesson_completion_totals(db: Session, user_id: uuid.UUID) -> tuple[int, 
     return completed, eligible
 
 
+def get_lesson_pass_state(
+    db: Session, user_id: uuid.UUID
+) -> tuple[dict[uuid.UUID, int], set[uuid.UUID]]:
+    """(published questions per lesson, the lessons this user has passed) --
+    what a learning plan needs to estimate lessons and skip passed ones, by
+    the same rule as everywhere else."""
+    totals, answered, outcomes, _ = _question_counts(db, user_id)
+    passed = {
+        document_id
+        for document_id, question_count in totals.items()
+        if _is_lesson_completed(
+            question_count,
+            answered.get(document_id, 0),
+            outcomes.get(document_id, {}).get("correct", 0),
+        )
+    }
+    return totals, passed
+
+
 class QuestionTotals(NamedTuple):
     attempted: int
     lifetime_answers: int
@@ -473,6 +493,7 @@ def grade_and_record(
                     now=now,
                     subject_id=lesson_id,
                 )
+                tick_passed_lesson(db, user_id=user_id, document_id=lesson_id, now=now)
     return points, outcome
 
 

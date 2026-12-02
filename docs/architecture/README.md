@@ -31,6 +31,10 @@ the system grows.
   `profile_public` rule that decides who can be found, followed and seen, why
   following is one-way with no requests, and why private and unknown users get
   the same 404.
+- [`learning-plans.md`](./learning-plans.md) — a learner's schedule through
+  part of a book: what counts as done, why days are stored rather than
+  computed, how falling behind re-spreads the lessons left (lazily, on read),
+  and why the module is not `app/plans` (that is subscriptions).
 - [`lecture-pdf-ink.md`](./lecture-pdf-ink.md) — the official reference PDF a
   lesson carries alongside its lecture text, and per-learner freehand ink on
   it. Records why it is a separate table rather than a `DocumentVersion`
