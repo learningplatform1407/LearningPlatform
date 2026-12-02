@@ -229,7 +229,10 @@ export function PdfLessonView({
     // Committed here and nowhere else: one layout change per gesture.
     if (reached === null || reached === zoom) return;
     setZoom(reached);
-    onZoomCommit?.(scrollAfterZoom(viewportTop - top, zoom, reached));
+    // Back into the lesson's own coordinates: `viewportTop` is its absolute
+    // scroll offset, `top` is where this column sits in its content, and
+    // what it scrolls to has to be absolute again.
+    onZoomCommit?.(top + scrollAfterZoom(viewportTop - top, zoom, reached));
   }
 
   if (isError || failed) {

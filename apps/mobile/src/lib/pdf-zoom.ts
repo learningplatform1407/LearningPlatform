@@ -139,10 +139,23 @@ export function pageBox(columnWidth: number, aspect: number, zoom: number): Page
  * page still being drawn. An index window changes by one page at a time, as
  * you scroll, which is the gentle case that has always worked.
  *
- * One either side is enough to have the next page ready; it is not a
- * prefetch distance.
+ * Three either side, so seven are mounted. Not a round number pulled from
+ * the air: the span window this replaced covered three screens (one above,
+ * two below), which at fit-width is about eight pages. Dropping to one
+ * either side would have mounted three, unmounting far more often while
+ * scrolling -- and every unmount is a `recycle()`, which is the thing that
+ * races the render thread. Matching the old coverage keeps the churn where
+ * it was.
+ *
+ * It also has to absorb how stale `viewportTop` can be: the lesson only
+ * reports a scroll once it has moved more than 200pt, which at fit-width is
+ * most of a page.
+ *
+ * Unlike the span window, this mounts the same number of pages at every
+ * zoom, and each `<Pdf>` always renders at the base size -- so the memory
+ * is flat and predictable rather than growing as you zoom out.
  */
-export const WINDOW_PAGES = 1;
+export const WINDOW_PAGES = 3;
 
 /** The page being read, from how far into the column the viewport has
  * scrolled. `stride` is a page plus the gap after it, at the current zoom. */
