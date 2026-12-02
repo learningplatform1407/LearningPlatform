@@ -2188,9 +2188,14 @@ export default function LectureScreen() {
               // text view, and switching views puts it down.
               tool={activeTool?.type === "note" ? null : activeTool}
               viewportTop={pdfScrollTop}
-              viewportHeight={windowHeight}
               onMarkingChange={setMarking}
               onZoomingChange={setZooming}
+              // Zoom keeps the reader's place, which is also what keeps the
+              // page being read -- and so the mounted pages -- from moving.
+              onZoomCommit={(y) => {
+                setPdfScrollTop(y);
+                scrollRef.current?.scrollTo({ y, animated: false });
+              }}
               onSaveError={saveFailed}
             />
           )}

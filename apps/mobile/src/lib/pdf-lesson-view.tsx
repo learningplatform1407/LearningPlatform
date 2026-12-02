@@ -9,9 +9,12 @@ import { getApiClient } from "@/lib/api-client";
 import { DrawingCanvas } from "@/lib/notebook-drawing-canvas";
 import {
   clampZoom,
+  isNearPage,
   MIN_ZOOM,
   pageBox,
+  pageIndexAt,
   pinchScale,
+  scrollAfterZoom,
   touchDistance,
   type PageBox,
 } from "@/lib/pdf-zoom";
@@ -26,11 +29,9 @@ import { useI18n } from "@/lib/i18n";
 // with staleTime below so a window-focus refetch doesn't mint a new URL.
 const SIGNED_URL_TTL_SECONDS = 8 * 60 * 60;
 
-const PAGE_GAP = 18;
 // A4 until the first page reports its real size.
 const DEFAULT_ASPECT = 1.414;
 // How far beyond the screen, above and below, pages are kept rendered.
-const RENDER_MARGIN_SCREENS = 1;
 // Normalised hit radius when erasing highlights, as for strokes.
 const ERASE_RADIUS = 0.02;
 
@@ -49,10 +50,14 @@ interface PdfLessonViewProps {
   tool: PdfTool;
   /** True while a pinch is zooming: the screen locks its scroll. */
   onZoomingChange?: (zooming: boolean) => void;
-  /** The part of the lesson's scroll content on screen, in the same
-   * coordinates as this view's own layout: pages near it are rendered. */
+  /** Where the lesson should scroll to after a zoom, so the reader keeps
+   * their place -- and so the page being read, which decides what is
+   * mounted, does not move. */
+  onZoomCommit?: (scrollTo: number) => void;
+  /** How far the lesson has scrolled, in the same coordinates as this
+   * view's own layout: it decides which page is being read, and so which
+   * pages are mounted. */
   viewportTop: number;
-  viewportHeight: number;
   /** True while a highlight is being dragged: the screen locks its scroll. */
   onMarkingChange?: (marking: boolean) => void;
   /** A highlight or ink save failed. */
@@ -159,9 +164,9 @@ export function PdfLessonView({
   pageCount,
   tool,
   viewportTop,
-  viewportHeight,
   onMarkingChange,
   onZoomingChange,
+  onZoomCommit,
   onSaveError,
 }: PdfLessonViewProps) {
   const { t } = useI18n();
@@ -222,7 +227,9 @@ export function PdfLessonView({
     setLive(1);
     onZoomingChange?.(false);
     // Committed here and nowhere else: one layout change per gesture.
-    if (reached !== null) setZoom(reached);
+    if (reached === null || reached === zoom) return;
+    setZoom(reached);
+    onZoomCommit?.(scrollAfterZoom(viewportTop - top, zoom, reached));
   }
 
   if (isError || failed) {
@@ -240,8 +247,11 @@ export function PdfLessonView({
     cacheFileName: `lecture-${storagePath.replace(/[^\w.-]/g, "_")}`,
   };
   const box = pageBox(width, aspect, zoom);
-  const renderFrom = viewportTop - top - viewportHeight * RENDER_MARGIN_SCREENS;
-  const renderTo = viewportTop - top + viewportHeight * (1 + RENDER_MARGIN_SCREENS);
+  // Which page is being read, rather than which pages' pixels meet the
+  // viewport. A span window shrinks the moment a page grows and re-windows
+  // several pages in one frame, which recycles a <Pdf> that may still be
+  // rendering -- the crash (docs/architecture/mobile-pdf-canvas.md §1).
+  const currentPage = pageIndexAt(viewportTop - top, box.stride, pageCount);
   // Zoomed in, a page is wider than the column and has to be pannable. At
   // fit-width it is exactly the column, so this stays inert rather than
   // competing with the lesson's own scroll for every drag.
@@ -280,13 +290,12 @@ export function PdfLessonView({
           testID="pdf-pages"
           // The live factor is a transform, never a layout: it answers the
           // fingers at once and commits to `zoom` when they lift.
-          style={live === 1 ? styles.pages : [styles.pages, { transform: [{ scale: live }] }]}
+          style={live === 1 ? { gap: box.gap } : { gap: box.gap, transform: [{ scale: live }] }}
         >
           {width > 0 &&
             Array.from({ length: pageCount }, (_, index) => {
               const page = index + 1;
-              const pageTop = index * (box.height + PAGE_GAP);
-              const near = pageTop + box.height >= renderFrom && pageTop <= renderTo;
+              const near = isNearPage(index, currentPage);
               return (
                 <PdfPage
                   key={page}
@@ -667,9 +676,6 @@ function PdfPage({
 const useStyles = makeStyles((colors) => ({
   column: {
     flexDirection: "column",
-  },
-  pages: {
-    gap: PAGE_GAP,
   },
   // The page and its writing margins, side by side. The page is placed
   // absolutely inside it, so the margins are beside the page rather than
