@@ -13,6 +13,8 @@ const getDailyQuestion = vi.fn();
 const getDailyQuestionCalendar = vi.fn();
 const getDailyQuestionForDate = vi.fn();
 const answerDailyQuestion = vi.fn();
+const getActiveLearningPlan = vi.fn();
+const setPlanLessonDone = vi.fn();
 
 vi.mock("@/lib/api-client.browser", () => ({
   getBrowserApiClient: () => ({
@@ -21,6 +23,8 @@ vi.mock("@/lib/api-client.browser", () => ({
     getDailyQuestionCalendar,
     getDailyQuestionForDate,
     answerDailyQuestion,
+    getActiveLearningPlan,
+    setPlanLessonDone,
   }),
 }));
 
@@ -110,6 +114,8 @@ beforeEach(() => {
   getDailyQuestionCalendar.mockReset();
   getDailyQuestionForDate.mockReset();
   answerDailyQuestion.mockReset();
+  getActiveLearningPlan.mockReset().mockResolvedValue({ today: TODAY, plan: null });
+  setPlanLessonDone.mockReset();
   // The dismissal marker is real localStorage in jsdom, so it would otherwise
   // leak between tests and silence the notice.
   window.localStorage.clear();
@@ -543,5 +549,68 @@ describe("LearnPage question of the day", () => {
     renderPage();
 
     expect(await screen.findByText("Question of the day available")).toBeInTheDocument();
+  });
+});
+
+describe("today's plan", () => {
+  const lesson = {
+    document_id: "d1",
+    title: "Memory",
+    sub_chapter_id: "s1",
+    sub_chapter_title: "Cognition",
+    estimated_minutes: 25,
+    done: false,
+    done_source: null,
+  };
+  const plan = {
+    id: "p1",
+    book_id: "b1",
+    book_title: "Psychology",
+    sub_chapter_ids: ["s1"],
+    start_date: TODAY,
+    end_date: "2026-10-23",
+    weekdays: [0, 1, 2, 3, 4],
+    skip_passed: true,
+    status: "active",
+    schedule_status: "on_track",
+    replanned_lessons: 0,
+    suggested_end_date: null,
+    today: TODAY,
+    lesson_count: 1,
+    done_count: 0,
+    total_minutes: 25,
+    remaining_minutes: 25,
+    created_at: "2026-10-13T09:00:00Z",
+    finished_at: null,
+    days: [{ date: TODAY, minutes: 25, lessons: [lesson] }],
+  };
+
+  test("shows nothing without an active plan", async () => {
+    listRecentLessons.mockResolvedValue([]);
+    renderPage();
+
+    await waitFor(() => expect(getActiveLearningPlan).toHaveBeenCalled());
+    expect(screen.queryByText(/Today's plan/)).not.toBeInTheDocument();
+  });
+
+  test("lists today's lessons, and ticking one marks it studied", async () => {
+    listRecentLessons.mockResolvedValue([]);
+    getActiveLearningPlan.mockResolvedValue({ today: TODAY, plan });
+    setPlanLessonDone.mockResolvedValue({
+      ...plan,
+      done_count: 1,
+      days: [
+        { date: TODAY, minutes: 25, lessons: [{ ...lesson, done: true, done_source: "manual" }] },
+      ],
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText("Today's plan · Psychology")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Memory" })).toHaveAttribute("href", "/learn/d1");
+    await user.click(screen.getByRole("checkbox", { name: "Mark Memory as studied" }));
+
+    expect(setPlanLessonDone).toHaveBeenCalledWith("p1", "d1", true);
+    expect(screen.getByRole("checkbox", { name: "Mark Memory as studied" })).toBeChecked();
   });
 });

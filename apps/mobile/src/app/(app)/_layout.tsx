@@ -120,7 +120,7 @@ function AppNavigator() {
         <Drawer.Screen name="learn" options={{ drawerLabel: t("nav.learn") }} />
         <Drawer.Screen name="exams" options={{ drawerLabel: examsLabel }} />
         <Drawer.Screen name="assistant" options={{ drawerLabel: t("nav.assistant") }} />
-        <Drawer.Screen name="roadmap" options={{ drawerLabel: t("nav.roadmap") }} />
+        <Drawer.Screen name="plan" options={{ drawerLabel: t("nav.plan") }} />
         <Drawer.Screen name="feed" options={{ drawerLabel: t("nav.feed") }} />
         <Drawer.Screen name="profile" options={{ drawerLabel: t("nav.profile") }} />
         {/* No `href: null` here — Drawer's options type doesn't support it, and
@@ -152,7 +152,7 @@ function AppNavigator() {
         }}
       />
       <Tabs.Screen name="assistant" options={{ title: t("nav.assistant") }} />
-      <Tabs.Screen name="roadmap" options={{ title: t("nav.roadmap") }} />
+      <Tabs.Screen name="plan" options={{ title: t("nav.plan") }} />
       <Tabs.Screen name="feed" options={{ title: t("nav.feed") }} />
       <Tabs.Screen name="profile" options={{ title: t("nav.profile") }} />
       {/* Settings (from Profile) and the Question Bank (from Learn) are real

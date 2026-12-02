@@ -17,6 +17,7 @@ from app.documents.models import Document, DocumentVersion, LecturePdf, LessonVi
 from app.feed.models import FeedPost
 from app.flashcards.models import Flashcard, FlashcardReviewState
 from app.ink.models import LessonPageInk
+from app.learning_plans.models import LearningPlan, LearningPlanLesson
 from app.notebook.models import NotebookEntry
 from app.plans.models import Subscription
 from app.progress.models import QuestionProgress
@@ -44,6 +45,8 @@ __all__ = [
     "Flashcard",
     "FlashcardReviewState",
     "Follow",
+    "LearningPlan",
+    "LearningPlanLesson",
     "LecturePdf",
     "LessonPageInk",
     "LessonView",

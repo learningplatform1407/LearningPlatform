@@ -38,6 +38,8 @@ const getMe = vi.fn();
 const listClozeCards = vi.fn();
 const markClozeCard = vi.fn();
 const unmarkClozeCard = vi.fn();
+const getActiveLearningPlan = vi.fn();
+const setPlanLessonDone = vi.fn();
 
 vi.mock("@/lib/api-client.browser", () => ({
   getBrowserApiClient: () => ({
@@ -64,6 +66,8 @@ vi.mock("@/lib/api-client.browser", () => ({
     deleteNotebookEntry,
     listDocuments,
     getQuestionBankTree,
+    getActiveLearningPlan,
+    setPlanLessonDone,
     getMe,
     listClozeCards,
     markClozeCard,
@@ -196,6 +200,8 @@ function renderPage() {
 
 beforeEach(() => {
   searchParams = new URLSearchParams();
+  getActiveLearningPlan.mockReset().mockResolvedValue({ today: "2026-10-12", plan: null });
+  setPlanLessonDone.mockReset();
   getDocument.mockReset();
   createSignedUrl.mockReset();
   listAnnotations.mockReset().mockResolvedValue([]);
@@ -2167,5 +2173,66 @@ describe("the text-size control", () => {
     renderPage();
 
     expect(await screen.findByRole("button", { name: "Text size" })).toBeInTheDocument();
+  });
+});
+
+describe("in a learning plan", () => {
+  const planLesson = {
+    document_id: "d1",
+    title: "Intro to Systems",
+    sub_chapter_id: null,
+    sub_chapter_title: null,
+    estimated_minutes: 20,
+    done: false,
+    done_source: null,
+  };
+  const plan = {
+    id: "p1",
+    book_id: "b1",
+    book_title: "Psychology",
+    sub_chapter_ids: [],
+    start_date: "2026-10-12",
+    end_date: "2026-10-23",
+    weekdays: [0, 1, 2, 3, 4],
+    skip_passed: true,
+    status: "active",
+    schedule_status: "on_track",
+    replanned_lessons: 0,
+    suggested_end_date: null,
+    today: "2026-10-12",
+    lesson_count: 2,
+    done_count: 0,
+    total_minutes: 40,
+    remaining_minutes: 40,
+    created_at: "2026-10-12T09:00:00Z",
+    finished_at: null,
+    days: [{ date: "2026-10-12", minutes: 20, lessons: [planLesson] }],
+  };
+
+  test("a lesson in the plan can be marked studied from its end", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    getActiveLearningPlan.mockResolvedValue({ today: "2026-10-12", plan });
+    setPlanLessonDone.mockImplementation(() => new Promise(() => {}));
+    renderPage();
+    await screen.findByText(para("Hello world"));
+
+    const button = await screen.findByRole("button", { name: "Mark as studied" });
+    await userEvent.setup().click(button);
+
+    expect(setPlanLessonDone).toHaveBeenCalledWith("p1", "d1", true);
+    expect(screen.getByRole("button", { name: "Studied" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("a lesson outside the plan has no such button", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    getActiveLearningPlan.mockResolvedValue({
+      today: "2026-10-12",
+      plan: { ...plan, days: [] },
+    });
+    renderPage();
+    await screen.findByText(para("Hello world"));
+
+    await waitFor(() => expect(getActiveLearningPlan).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Mark as studied" })).not.toBeInTheDocument();
   });
 });

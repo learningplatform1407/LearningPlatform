@@ -57,6 +57,13 @@ import type {
   ActivityEvent,
   Challenge,
   ChallengeCreateRequest,
+  ActiveLearningPlan,
+  LearningPlan,
+  LearningPlanCreateRequest,
+  LearningPlanPreview,
+  LearningPlanRequest,
+  LearningPlanSummary,
+  LearningPlanUpdateRequest,
   PublicProfile,
   UserSummary,
 } from "@lp/contracts";
@@ -605,6 +612,30 @@ export function createApiClient(config: ApiClientConfig) {
     declineChallenge: (id: string) =>
       request<Challenge>(`/v1/challenges/${id}/decline`, { method: "POST" }),
     listUserActivity: (userId: string) => request<ActivityEvent[]>(`/v1/users/${userId}/activity`),
+    /** The schedule these choices would make, without saving it. */
+    previewLearningPlan: (data: LearningPlanRequest) =>
+      request<LearningPlanPreview>("/v1/learning-plans/preview", {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    /** 409 `active_plan_exists` unless `replace` is set. */
+    createLearningPlan: (data: LearningPlanCreateRequest) =>
+      request<LearningPlan>("/v1/learning-plans", { method: "POST", body: JSON.stringify(data) }),
+    /** The institution's today, and the active plan or null, caught up with
+     * the calendar first. */
+    getActiveLearningPlan: () => request<ActiveLearningPlan>("/v1/learning-plans/active"),
+    listLearningPlans: () => request<LearningPlanSummary[]>("/v1/learning-plans"),
+    updateLearningPlan: (id: string, data: LearningPlanUpdateRequest) =>
+      request<LearningPlan>(`/v1/learning-plans/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }),
+    abandonLearningPlan: (id: string) =>
+      request<LearningPlanSummary>(`/v1/learning-plans/${id}/abandon`, { method: "POST" }),
+    setPlanLessonDone: (planId: string, documentId: string, done: boolean) =>
+      request<LearningPlan>(`/v1/learning-plans/${planId}/lessons/${documentId}/done`, {
+        method: done ? "PUT" : "DELETE",
+      }),
     listSubChapters: (chapterId: string) =>
       request<SubChapter[]>(`/v1/chapters/${chapterId}/sub-chapters`),
     createSubChapter: (chapterId: string, data: SubChapterCreateRequest) =>

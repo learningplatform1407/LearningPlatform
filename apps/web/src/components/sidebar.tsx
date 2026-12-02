@@ -36,7 +36,7 @@ const NAV_ITEMS: readonly NavItem[] = [
   { href: "/learn", label: "nav.learn", Icon: BookIcon },
   { href: "/exams", label: "nav.exams", Icon: ExamIcon },
   { href: "/assistant", label: "nav.assistant", Icon: SparkleIcon },
-  { href: "/roadmap", label: "nav.roadmap", Icon: MapIcon },
+  { href: "/plan", label: "nav.plan", Icon: MapIcon },
   { href: "/feed", label: "nav.feed", Icon: FeedIcon },
 ];
 

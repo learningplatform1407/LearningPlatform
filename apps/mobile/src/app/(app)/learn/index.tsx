@@ -6,6 +6,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { getApiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
+import { TodaysPlanCard } from "@/lib/learning-plan";
 import { DailyQuestionCard } from "@/lib/daily-question-card";
 import { useDailyQuestionContext } from "@/lib/daily-question-overlay";
 import { fontSizes, fontWeights, shadows, spacing } from "@/lib/theme";
@@ -61,6 +62,8 @@ function LearnContent({
           placeholder -- there is no course entity, only Library -> Chapter ->
           Sub-chapter -> Lesson -- so it read as "Your course: Learn". */}
       <ScreenHeader title={t("learn.title")} />
+
+      <TodaysPlanCard />
 
       {continueLesson && (
         <Pressable

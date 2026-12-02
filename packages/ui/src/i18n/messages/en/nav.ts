@@ -2,7 +2,7 @@ export const nav = {
   learn: "Learn",
   exams: "Exam Hub",
   assistant: "AI Assistant",
-  roadmap: "Roadmap",
+  plan: "Plan",
   feed: "Feed",
   profile: "Profile",
   admin: "Admin",

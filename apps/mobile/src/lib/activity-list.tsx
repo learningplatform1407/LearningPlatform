@@ -66,6 +66,14 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
         ),
       },
     );
+  } else if (event.kind === "plan_completed") {
+    sentence = rich(
+      t("social.activity.planCompleted", {
+        count: event.lesson_count ?? 0,
+        book: event.book_title ?? "",
+      }),
+      { name },
+    );
   } else {
     sentence = rich(t("social.activity.streak", { count: event.streak_days ?? 0 }), { name });
   }

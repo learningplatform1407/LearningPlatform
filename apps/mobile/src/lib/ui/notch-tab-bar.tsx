@@ -20,7 +20,7 @@ const ICONS: Record<string, typeof BookIcon> = {
   learn: BookIcon,
   exams: ExamIcon,
   assistant: SparkleIcon,
-  roadmap: MapIcon,
+  plan: MapIcon,
   feed: FeedIcon,
   profile: UserIcon,
 };

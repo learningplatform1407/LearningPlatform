@@ -8,6 +8,7 @@ import { feed } from "./feed";
 import { learn, library } from "./learn";
 import { lesson } from "./lesson";
 import { nav } from "./nav";
+import { plan } from "./plan";
 import { colors, notebook, penSizes } from "./notebook";
 import { profile } from "./profile";
 import { daily, questions } from "./questions";
@@ -38,6 +39,7 @@ export const en = {
   feed,
   exams,
   lesson,
+  plan,
 };
 
 export type Messages = typeof en;

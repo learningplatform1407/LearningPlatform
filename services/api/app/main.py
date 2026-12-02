@@ -24,6 +24,7 @@ from app.flashcards.router import document_router as flashcards_document_router
 from app.flashcards.router import router as flashcards_router
 from app.ink.router import router as ink_router
 from app.ink.router import words_router as page_words_router
+from app.learning_plans.router import router as learning_plans_router
 from app.notebook.router import router as notebook_router
 from app.plans.router import router as plans_router
 from app.questions.router import bank_router, tags_router
@@ -70,6 +71,7 @@ app.include_router(daily_admin_router)
 app.include_router(social_router)
 app.include_router(activity_router)
 app.include_router(challenges_router)
+app.include_router(learning_plans_router)
 
 
 @app.exception_handler(ApiError)

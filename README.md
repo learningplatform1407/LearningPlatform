@@ -149,6 +149,24 @@ classDiagram
         +UUID subject_id
         +json payload
     }
+    class LearningPlan {
+        +UUID id
+        +UUID user_id
+        +UUID book_id
+        +json sub_chapter_ids
+        +date start_date
+        +date end_date
+        +int weekdays
+        +string status
+    }
+    class LearningPlanLesson {
+        +UUID plan_id
+        +UUID document_id
+        +int position
+        +int estimated_minutes
+        +date scheduled_date
+        +datetime done_at
+    }
     class Subscription {
         +UUID id
         +string plan_code
@@ -401,4 +419,9 @@ classDiagram
     Profile "1" -- "*" ActivityEvent : shown only while public; subject_id has no FK
     Profile "1" -- "*" Challenge : challenger / challengee, mutual follows only
     QuizSession "1" -- "*" Challenge : source (CASCADE); answer (SET NULL)
+
+    Profile "1" -- "*" LearningPlan : CASCADE, one active at a time
+    Book "1" -- "*" LearningPlan : CASCADE
+    LearningPlan "1" -- "*" LearningPlanLesson : CASCADE
+    Document "1" -- "*" LearningPlanLesson : CASCADE
 ```

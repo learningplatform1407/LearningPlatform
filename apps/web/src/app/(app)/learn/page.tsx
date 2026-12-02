@@ -12,6 +12,8 @@ import { getBrowserApiClient } from "@/lib/api-client.browser";
 import { useI18n } from "@/lib/i18n";
 import { PageHeader } from "@/components/page-header";
 
+import { TodaysPlanCard } from "../plan/todays-plan-card";
+
 const TOOLS = [
   { href: "/learn/library", key: "library" },
   { href: "/learn/review", key: "review" },
@@ -67,6 +69,8 @@ function LearnContent({
           placeholder -- there is no course entity, only Library -> Chapter ->
           Sub-chapter -> Lesson -- so it read as "Your course: Learn". */}
       <PageHeader title={t("learn.title")} />
+
+      <TodaysPlanCard />
 
       {continueLesson && (
         <Link

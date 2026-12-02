@@ -31,6 +31,9 @@ const mockDeleteNotebookEntry = jest.fn();
 const mockListDocuments = jest.fn();
 const mockGetQuestionBankTree = jest.fn();
 
+const mockGetActiveLearningPlan = jest.fn();
+const mockSetPlanLessonDone = jest.fn();
+
 jest.mock("@/lib/api-client", () => ({
   getApiClient: () => ({
     getDocument: mockGetDocument,
@@ -56,6 +59,8 @@ jest.mock("@/lib/api-client", () => ({
     deleteNotebookEntry: mockDeleteNotebookEntry,
     listDocuments: mockListDocuments,
     getQuestionBankTree: mockGetQuestionBankTree,
+    getActiveLearningPlan: mockGetActiveLearningPlan,
+    setPlanLessonDone: mockSetPlanLessonDone,
   }),
 }));
 
@@ -156,6 +161,8 @@ function readyDocumentWithParagraph(text: string) {
 
 beforeEach(() => {
   mockTabParam = undefined;
+  mockGetActiveLearningPlan.mockReset().mockResolvedValue({ today: "2026-10-12", plan: null });
+  mockSetPlanLessonDone.mockReset();
   mockGetDocument.mockReset();
   mockCreateSignedUrl.mockReset();
   mockListAnnotations.mockReset().mockResolvedValue([]);
@@ -1837,4 +1844,42 @@ test("the tool notch stays reachable with the pen in hand", async () => {
   const textSize = screen.getByLabelText("Text size");
   fireEvent.press(textSize);
   expect(textSize).toBeTruthy();
+});
+
+test("a lesson in the active plan can be marked studied at its end", async () => {
+  mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+  mockGetActiveLearningPlan.mockResolvedValue({
+    today: "2026-10-12",
+    plan: {
+      id: "p1",
+      book_title: "Psychology",
+      today: "2026-10-12",
+      done_count: 0,
+      days: [
+        {
+          date: "2026-10-12",
+          minutes: 20,
+          lessons: [
+            {
+              document_id: "d1",
+              title: "Intro to Systems",
+              sub_chapter_id: null,
+              sub_chapter_title: null,
+              estimated_minutes: 20,
+              done: false,
+              done_source: null,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  mockSetPlanLessonDone.mockImplementation(() => new Promise(() => {}));
+  renderScreen();
+  await screen.findByText("Hello world");
+
+  fireEvent.press(await screen.findByRole("button", { name: "Mark as studied" }));
+
+  await waitFor(() => expect(mockSetPlanLessonDone).toHaveBeenCalledWith("p1", "d1", true));
+  expect(await screen.findByText("✓ Studied")).toBeTruthy();
 });
