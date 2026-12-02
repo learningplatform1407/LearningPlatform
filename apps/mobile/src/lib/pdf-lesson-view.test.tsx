@@ -53,10 +53,17 @@ function renderView(tool: PdfTool) {
   );
 }
 
-/** Lays the column out at `width`, which is what gives the pages a size. */
-async function layOutColumn(width = 300) {
+/**
+ * Lays the column out at `width`, which is what gives the pages a size.
+ *
+ * `top` is where the column sits inside the lesson's scroll content -- below
+ * its header, title and dots in the real screen. Left at 0 it hides any
+ * confusion between lesson-absolute and column-relative offsets, which is
+ * exactly the bug it was left at 0 for.
+ */
+async function layOutColumn(width = 300, top = 0) {
   fireEvent(await screen.findByTestId("pdf-column"), "layout", {
-    nativeEvent: { layout: { x: 0, y: 0, width, height: 1000 } },
+    nativeEvent: { layout: { x: 0, y: top, width, height: 1000 } },
   });
 }
 
@@ -433,12 +440,10 @@ describe("which pages are mounted", () => {
     return pages;
   }
 
-  test("is the page being read and one either side", async () => {
+  test("page 1 renders first, because it fills the cache the rest read from", async () => {
     renderView(null);
     await layOutColumn(300);
 
-    // At the top, and page 1 fills the download cache the others read from,
-    // so only it renders until that lands.
     expect(mountedPages()).toEqual([1]);
   });
 
@@ -483,6 +488,50 @@ describe("which pages are mounted", () => {
     // Unmounting a <Pdf> recycles its pdfium document, and recycle() races
     // the render thread. Zooming must therefore mount and unmount nothing.
     expect(mountedPages()).toEqual(before);
+  });
+
+  test("what it scrolls to is in the lesson's coordinates, not the column's", async () => {
+    // The column sits 240pt down the lesson's content, below the header,
+    // title and dots. Scrolled to 2000 absolute is 1760 into the column;
+    // doubling the zoom doubles that to 3520, which is 3760 absolute. Handing
+    // back the column-relative 3520 would jump the lesson up by the header.
+    const onZoomCommit = jest.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PdfLessonView
+          documentId="d1"
+          storagePath="lectures/a.pdf"
+          pageCount={20}
+          tool={null}
+          viewportTop={2000}
+          onZoomCommit={onZoomCommit}
+        />
+      </QueryClientProvider>,
+    );
+    await layOutColumn(300, 240);
+
+    const surface = screen.getByTestId("pdf-pan");
+    act(() => {
+      surface.props.onResponderGrant({
+        nativeEvent: {
+          touches: [
+            { pageX: 100, pageY: 100 },
+            { pageX: 200, pageY: 100 },
+          ],
+        },
+      });
+      surface.props.onResponderRelease({
+        nativeEvent: {
+          touches: [
+            { pageX: 50, pageY: 100 },
+            { pageX: 250, pageY: 100 },
+          ],
+        },
+      });
+    });
+
+    expect(onZoomCommit).toHaveBeenCalledWith(240 + 2 * (2000 - 240));
   });
 
   test("zooming keeps the reader's place rather than leaving the offset behind", async () => {

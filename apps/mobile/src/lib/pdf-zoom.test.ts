@@ -8,6 +8,7 @@ import {
   pinchScale,
   scrollAfterZoom,
   touchDistance,
+  WINDOW_PAGES,
 } from "./pdf-zoom";
 
 const A4 = 1.414;
@@ -155,12 +156,29 @@ describe("pageIndexAt", () => {
 });
 
 describe("isNearPage", () => {
-  test("mounts the page being read and one either side", () => {
-    expect([0, 1, 2, 3, 4].filter((i) => isNearPage(i, 2))).toEqual([1, 2, 3]);
+  const pages = Array.from({ length: 40 }, (_, i) => i);
+
+  test("mounts the page being read and WINDOW_PAGES either side", () => {
+    const near = pages.filter((i) => isNearPage(i, 20));
+
+    expect(near).toHaveLength(WINDOW_PAGES * 2 + 1);
+    expect(near[0]).toBe(20 - WINDOW_PAGES);
+    expect(near.at(-1)).toBe(20 + WINDOW_PAGES);
   });
 
-  test("the window does not run off the start", () => {
-    expect([0, 1, 2, 3].filter((i) => isNearPage(i, 0))).toEqual([0, 1]);
+  test("the window is clipped by the document rather than running off it", () => {
+    expect(pages.filter((i) => isNearPage(i, 0))[0]).toBe(0);
+    expect(pages.filter((i) => isNearPage(i, 0))).toHaveLength(WINDOW_PAGES + 1);
+    expect(pages.filter((i) => isNearPage(i, 39)).at(-1)).toBe(39);
+  });
+
+  test("is wide enough not to churn, and to absorb a stale scroll offset", () => {
+    // It replaced a span window of three screens, about eight pages at
+    // fit-width. Narrowing it would unmount more often, and every unmount is
+    // a recycle() racing the render thread.
+    expect(WINDOW_PAGES * 2 + 1).toBeGreaterThanOrEqual(7);
+    // The lesson reports a scroll only after 200pt, most of a page.
+    expect(WINDOW_PAGES).toBeGreaterThan(200 / pageBox(300, A4, 1).stride);
   });
 });
 
