@@ -48,7 +48,6 @@ function renderView(tool: PdfTool) {
         pageCount={3}
         tool={tool}
         viewportTop={0}
-        viewportHeight={800}
       />
     </QueryClientProvider>,
   );
@@ -118,7 +117,6 @@ test("with a marker up, press and hold, then drag, saves a highlight letter by l
         pageCount={3}
         tool={{ type: "highlight", color: "blue" }}
         viewportTop={0}
-        viewportHeight={800}
         onMarkingChange={onMarkingChange}
       />
     </QueryClientProvider>,
@@ -400,7 +398,6 @@ describe("pinch to zoom", () => {
           pageCount={3}
           tool={null}
           viewportTop={0}
-          viewportHeight={800}
           onZoomingChange={onZoomingChange}
         />
       </QueryClientProvider>,
@@ -423,5 +420,111 @@ describe("pinch to zoom", () => {
     pinchTo([100, 200], [50, 250]);
 
     expect(pinchSurface().props.scrollEnabled).toBe(true);
+  });
+});
+
+describe("which pages are mounted", () => {
+  /** The pages with a real <Pdf> in them, rather than a placeholder. */
+  function mountedPages(of = 3) {
+    const pages: number[] = [];
+    for (let page = 1; page <= of; page += 1) {
+      if (screen.queryByTestId(`pdf-page-image-${page}`)) pages.push(page);
+    }
+    return pages;
+  }
+
+  test("is the page being read and one either side", async () => {
+    renderView(null);
+    await layOutColumn(300);
+
+    // At the top, and page 1 fills the download cache the others read from,
+    // so only it renders until that lands.
+    expect(mountedPages()).toEqual([1]);
+  });
+
+  test("a zoom does not change the set, which is the crash this avoids", async () => {
+    const onZoomCommit = jest.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PdfLessonView
+          documentId="d1"
+          storagePath="lectures/a.pdf"
+          pageCount={3}
+          tool={null}
+          viewportTop={0}
+          onZoomCommit={onZoomCommit}
+        />
+      </QueryClientProvider>,
+    );
+    await layOutColumn(300);
+    const before = mountedPages();
+
+    const surface = screen.getByTestId("pdf-pan");
+    act(() => {
+      surface.props.onResponderGrant({
+        nativeEvent: {
+          touches: [
+            { pageX: 100, pageY: 100 },
+            { pageX: 200, pageY: 100 },
+          ],
+        },
+      });
+      surface.props.onResponderRelease({
+        nativeEvent: {
+          touches: [
+            { pageX: 50, pageY: 100 },
+            { pageX: 250, pageY: 100 },
+          ],
+        },
+      });
+    });
+
+    // Unmounting a <Pdf> recycles its pdfium document, and recycle() races
+    // the render thread. Zooming must therefore mount and unmount nothing.
+    expect(mountedPages()).toEqual(before);
+  });
+
+  test("zooming keeps the reader's place rather than leaving the offset behind", async () => {
+    const onZoomCommit = jest.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PdfLessonView
+          documentId="d1"
+          storagePath="lectures/a.pdf"
+          pageCount={20}
+          tool={null}
+          // Scrolled a long way in: a flat offset left behind here is what
+          // would move the reader, and with them the mounted set.
+          viewportTop={2000}
+          onZoomCommit={onZoomCommit}
+        />
+      </QueryClientProvider>,
+    );
+    await layOutColumn(300);
+
+    const surface = screen.getByTestId("pdf-pan");
+    act(() => {
+      surface.props.onResponderGrant({
+        nativeEvent: {
+          touches: [
+            { pageX: 100, pageY: 100 },
+            { pageX: 200, pageY: 100 },
+          ],
+        },
+      });
+      surface.props.onResponderRelease({
+        nativeEvent: {
+          touches: [
+            { pageX: 50, pageY: 100 },
+            { pageX: 250, pageY: 100 },
+          ],
+        },
+      });
+    });
+
+    // Doubled, because the content it is an offset into has doubled.
+    expect(onZoomCommit).toHaveBeenCalledWith(4000);
   });
 });

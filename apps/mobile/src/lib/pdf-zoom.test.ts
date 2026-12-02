@@ -1,4 +1,14 @@
-import { clampZoom, MAX_ZOOM, MIN_ZOOM, pageBox, pinchScale, touchDistance } from "./pdf-zoom";
+import {
+  clampZoom,
+  isNearPage,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  pageBox,
+  pageIndexAt,
+  pinchScale,
+  scrollAfterZoom,
+  touchDistance,
+} from "./pdf-zoom";
 
 const A4 = 1.414;
 
@@ -74,6 +84,16 @@ describe("pageBox", () => {
     expect(zoomed.scale).toBe(2);
   });
 
+  test("the gap scales too, so the column is exactly proportional", () => {
+    const fit = pageBox(300, A4, 1);
+    const zoomed = pageBox(300, A4, 2);
+
+    expect(fit.gap).toBe(18);
+    expect(zoomed.gap).toBe(36);
+    expect(fit.stride).toBe(fit.height + fit.gap);
+    expect(zoomed.stride).toBe(fit.stride * 2);
+  });
+
   test("the row grows with the page, so there is something to scroll sideways", () => {
     const box = pageBox(300, A4, 2.5);
 
@@ -114,5 +134,81 @@ describe("pageBox", () => {
     expect(pageBox(300, 2, 1).baseHeight).toBe(440);
     expect(pageBox(300, 0.5, 1).baseHeight).toBe(110);
     expect(pageBox(300, 2, 3).height).toBe(1320);
+  });
+});
+
+describe("pageIndexAt", () => {
+  test("is the page the viewport has scrolled into", () => {
+    // Stride 300: page 0 spans 0-300, page 1 spans 300-600, and so on.
+    expect(pageIndexAt(0, 300, 10)).toBe(0);
+    expect(pageIndexAt(299, 300, 10)).toBe(0);
+    expect(pageIndexAt(300, 300, 10)).toBe(1);
+    expect(pageIndexAt(901, 300, 10)).toBe(3);
+  });
+
+  test("never leaves the document", () => {
+    expect(pageIndexAt(-500, 300, 10)).toBe(0); // scrolled above the top
+    expect(pageIndexAt(99_999, 300, 10)).toBe(9); // or past the end
+    expect(pageIndexAt(500, 0, 10)).toBe(0); // no stride measured yet
+    expect(pageIndexAt(500, 300, 0)).toBe(0); // no pages
+  });
+});
+
+describe("isNearPage", () => {
+  test("mounts the page being read and one either side", () => {
+    expect([0, 1, 2, 3, 4].filter((i) => isNearPage(i, 2))).toEqual([1, 2, 3]);
+  });
+
+  test("the window does not run off the start", () => {
+    expect([0, 1, 2, 3].filter((i) => isNearPage(i, 0))).toEqual([0, 1]);
+  });
+});
+
+describe("scrollAfterZoom", () => {
+  test("keeps the reader's place as the content grows", () => {
+    expect(scrollAfterZoom(600, 1, 2)).toBe(1200);
+    expect(scrollAfterZoom(1200, 2, 1)).toBe(600);
+    expect(scrollAfterZoom(600, 2, 2)).toBe(600);
+  });
+
+  test("never scrolls above the top", () => {
+    expect(scrollAfterZoom(0, 1, 3)).toBe(0);
+    expect(scrollAfterZoom(-50, 1, 3)).toBe(0);
+  });
+
+  test("a zoom of zero is left alone rather than dividing by it", () => {
+    expect(scrollAfterZoom(600, 0, 2)).toBe(600);
+    expect(scrollAfterZoom(600, 2, 0)).toBe(600);
+  });
+});
+
+describe("the window is stable across a zoom", () => {
+  // The property the whole change exists for: zooming must not change which
+  // pages are mounted, because unmounting a <Pdf> recycles its document and
+  // recycle() races the render thread.
+  test("the page being read is the same before and after, at every zoom", () => {
+    const columnWidth = 300;
+    const aspect = 1.414;
+    const pageCount = 40;
+
+    for (const [from, to] of [
+      [1, 2],
+      [1, 3],
+      [2, 1],
+      [3, 1.5],
+      [1, 1.37],
+    ] as const) {
+      const strideFrom = pageBox(columnWidth, aspect, from).stride;
+      const strideTo = pageBox(columnWidth, aspect, to).stride;
+
+      for (const page of [0, 1, 7, 23, 39]) {
+        // Sitting a third of the way into some page, at the old zoom.
+        const scrolled = page * strideFrom + strideFrom / 3;
+        expect(pageIndexAt(scrolled, strideFrom, pageCount)).toBe(page);
+
+        const after = scrollAfterZoom(scrolled, from, to);
+        expect(pageIndexAt(after, strideTo, pageCount)).toBe(page);
+      }
+    }
   });
 });

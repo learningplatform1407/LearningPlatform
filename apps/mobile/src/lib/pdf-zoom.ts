@@ -30,6 +30,15 @@
  */
 export const MARGIN_FRACTION = 0.18;
 
+/**
+ * The gap below each page, at fit-width. It scales with zoom like everything
+ * else, which is not decoration: a gap that stayed 18pt while the pages grew
+ * would make the column only *nearly* proportional, and the accumulated
+ * difference puts `pageIndexAt` off by a page about twenty pages in. With it
+ * scaled, scaling the scroll offset by the zoom ratio is exact.
+ */
+export const PAGE_GAP = 18;
+
 /** Fit-width. Below this a page would be smaller than the column. */
 export const MIN_ZOOM = 1;
 /**
@@ -83,6 +92,11 @@ export interface PageBox {
   rowWidth: number;
   /** What the page image is transform-scaled by to fill its box. */
   scale: number;
+  /** The gap below this page, scaled. */
+  gap: number;
+  /** A page plus its gap: what one page costs vertically, and the unit
+   * `pageIndexAt` divides a scroll offset by. */
+  stride: number;
 }
 
 /**
@@ -108,5 +122,58 @@ export function pageBox(columnWidth: number, aspect: number, zoom: number): Page
     marginWidth: baseMarginWidth * safeZoom,
     rowWidth: (baseWidth + 2 * baseMarginWidth) * safeZoom,
     scale: safeZoom,
+    gap: PAGE_GAP * safeZoom,
+    stride: (baseHeight + PAGE_GAP) * safeZoom,
   };
+}
+
+/**
+ * How many pages either side of the one being read stay mounted.
+ *
+ * Mounting is windowed by **page index** rather than by pixel span, and that
+ * is a crash fix rather than tidying: unmounting a `<Pdf>` recycles its
+ * pdfium document, and `recycle()` races the render thread
+ * (docs/architecture/mobile-pdf-canvas.md §1). A pixel-span window shrinks
+ * the moment a page grows -- a zoom, a margins change -- and re-windows
+ * several pages in one frame, which is the burst that lands a recycle on a
+ * page still being drawn. An index window changes by one page at a time, as
+ * you scroll, which is the gentle case that has always worked.
+ *
+ * One either side is enough to have the next page ready; it is not a
+ * prefetch distance.
+ */
+export const WINDOW_PAGES = 1;
+
+/** The page being read, from how far into the column the viewport has
+ * scrolled. `stride` is a page plus the gap after it, at the current zoom. */
+export function pageIndexAt(scrolledBy: number, stride: number, pageCount: number): number {
+  if (!(stride > 0) || pageCount <= 0) return 0;
+  const index = Math.floor(Math.max(0, scrolledBy) / stride);
+  return Math.min(pageCount - 1, Math.max(0, index));
+}
+
+/**
+ * Which pages are mounted: the one being read and `WINDOW_PAGES` either
+ * side. Zoom-stable so long as the scroll offset is scaled with the zoom
+ * (see `scrollAfterZoom`) -- the page being read stays the page being read,
+ * so the set does not change and nothing is recycled.
+ */
+export function isNearPage(index: number, current: number): boolean {
+  return Math.abs(index - current) <= WINDOW_PAGES;
+}
+
+/**
+ * Where the lesson should be scrolled to after zooming, so the reader keeps
+ * their place. Without this the offset stays put while the content grows
+ * under it, which both moves the reader somewhere else and changes which
+ * page is being read -- re-windowing the mounted set, the thing we are
+ * avoiding.
+ *
+ * Anchors the top of the viewport. Anchoring the pinch's own midpoint is
+ * better and is phase 3's job, where the gesture owns pan and zoom; this is
+ * the half available while the lesson still owns the scroll.
+ */
+export function scrollAfterZoom(scrolledBy: number, from: number, to: number): number {
+  if (!(from > 0) || !(to > 0)) return scrolledBy;
+  return Math.max(0, scrolledBy * (to / from));
 }
