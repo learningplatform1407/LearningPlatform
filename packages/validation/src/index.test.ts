@@ -39,6 +39,7 @@ import {
   subChapterResponseSchema,
   tagResponseSchema,
   uploadUrlResponseSchema,
+  learningPlanRequestSchema,
 } from "./index";
 
 describe("meResponseSchema", () => {
@@ -1005,5 +1006,28 @@ describe("feedPostUpdateRequestSchema", () => {
     expect(feedPostUpdateRequestSchema.safeParse({ image_path: null }).success).toBe(true);
     expect(feedPostUpdateRequestSchema.safeParse({}).success).toBe(true);
     expect(feedPostUpdateRequestSchema.safeParse({ title: "" }).success).toBe(false);
+  });
+});
+
+describe("learningPlanRequestSchema", () => {
+  const valid = {
+    book_id: "b1",
+    sub_chapter_ids: ["s1"],
+    start_date: "2026-10-12",
+    end_date: "2026-10-23",
+    weekdays: [0, 1, 2, 3, 4],
+    skip_passed: true,
+  };
+
+  test("accepts the wizard's choices", () => {
+    expect(learningPlanRequestSchema.safeParse(valid).success).toBe(true);
+  });
+
+  test("needs a sub-chapter and a study day, with weekdays 0 to 6", () => {
+    expect(learningPlanRequestSchema.safeParse({ ...valid, sub_chapter_ids: [] }).success).toBe(
+      false,
+    );
+    expect(learningPlanRequestSchema.safeParse({ ...valid, weekdays: [] }).success).toBe(false);
+    expect(learningPlanRequestSchema.safeParse({ ...valid, weekdays: [7] }).success).toBe(false);
   });
 });

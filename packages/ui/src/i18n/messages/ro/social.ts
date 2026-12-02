@@ -53,6 +53,11 @@ export const social: Messages["social"] = {
     loadMore: "Încarcă mai multe",
     challengeCompleted:
       "{name} și {opponent} au terminat o provocare: {score}% la {opponentScore}%",
+    planCompleted: plural({
+      one: "{name} a terminat un plan de studiu pentru {book}: {count} lecție",
+      few: "{name} a terminat un plan de studiu pentru {book}: {count} lecții",
+      other: "{name} a terminat un plan de studiu pentru {book}: {count} de lecții",
+    }),
   },
   daily: {
     title: "Persoane pe care le urmărești",

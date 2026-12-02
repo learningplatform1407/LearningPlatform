@@ -17,6 +17,7 @@ import { scrollBehavior } from "@/lib/use-media-query";
 import { getBrowserApiClient } from "@/lib/api-client.browser";
 import { useI18n } from "@/lib/i18n";
 
+import { LessonPlanFooter } from "../../plan/lesson-plan-footer";
 import { FlashcardsTab } from "./flashcards-tab";
 import {
   colorName,
@@ -774,6 +775,7 @@ export default function LecturePage() {
               )}
             </>
           )}
+          {activeTab === "lesson" && <LessonPlanFooter documentId={params.id} />}
         </div>
       </main>
 

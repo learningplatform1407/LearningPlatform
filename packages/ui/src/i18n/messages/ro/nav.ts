@@ -4,7 +4,7 @@ export const nav: Messages["nav"] = {
   learn: "Învață",
   exams: "Examene",
   assistant: "Asistent AI",
-  roadmap: "Parcurs",
+  plan: "Plan",
   feed: "Noutăți",
   profile: "Profil",
   admin: "Administrare",

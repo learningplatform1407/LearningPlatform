@@ -71,7 +71,13 @@ const activityActorSchema = z.object({
 
 export const activityEventSchema = z.object({
   id: z.string(),
-  kind: z.enum(["exam_completed", "lesson_completed", "streak_milestone", "challenge_completed"]),
+  kind: z.enum([
+    "exam_completed",
+    "lesson_completed",
+    "streak_milestone",
+    "challenge_completed",
+    "plan_completed",
+  ]),
   created_at: z.string(),
   user: activityActorSchema,
   document_id: z.string().nullable(),
@@ -82,6 +88,10 @@ export const activityEventSchema = z.object({
   // challenge_completed; `score_percent` is the author's own.
   opponent: activityActorSchema.nullable(),
   opponent_score_percent: z.number().nullable(),
+  // plan_completed
+  book_id: z.string().nullable(),
+  book_title: z.string().nullable(),
+  lesson_count: z.number().nullable(),
 });
 
 export const challengeCreateRequestSchema = z.object({
@@ -113,6 +123,103 @@ export const challengeResponseSchema = z.object({
       }),
     )
     .nullable(),
+});
+
+/** What a learner chooses in the plan wizard. Dates are YYYY-MM-DD;
+ * `weekdays` run 0 (Monday) to 6 (Sunday). */
+export const learningPlanRequestSchema = z.object({
+  book_id: z.string(),
+  sub_chapter_ids: z.array(z.string()).min(1),
+  start_date: z.string(),
+  end_date: z.string(),
+  weekdays: z.array(z.number().int().min(0).max(6)).min(1),
+  skip_passed: z.boolean(),
+});
+
+export const learningPlanCreateRequestSchema = learningPlanRequestSchema.extend({
+  // Abandon the active plan, if any, rather than refusing with 409.
+  replace: z.boolean().optional(),
+});
+
+export const learningPlanUpdateRequestSchema = z.object({
+  end_date: z.string().optional(),
+  weekdays: z.array(z.number().int().min(0).max(6)).min(1).optional(),
+});
+
+const planLessonSchema = z.object({
+  document_id: z.string(),
+  title: z.string(),
+  sub_chapter_id: z.string().nullable(),
+  sub_chapter_title: z.string().nullable(),
+  estimated_minutes: z.number(),
+  done: z.boolean(),
+  done_source: z.enum(["manual", "passed"]).nullable(),
+});
+
+const planDaySchema = z.object({
+  date: z.string(),
+  minutes: z.number(),
+  lessons: z.array(planLessonSchema),
+});
+
+const planStatusSchema = z.enum(["active", "completed", "abandoned"]);
+
+/** The schedule a request would make, not saved. `days` lists only days with
+ * lessons; `finish_date` before the end date means it finishes early. */
+export const learningPlanPreviewSchema = z.object({
+  lesson_count: z.number(),
+  skipped_passed_count: z.number(),
+  total_minutes: z.number(),
+  study_day_count: z.number(),
+  daily_minutes: z.number(),
+  finish_date: z.string(),
+  days: z.array(planDaySchema),
+});
+
+export const learningPlanResponseSchema = z.object({
+  id: z.string(),
+  book_id: z.string(),
+  book_title: z.string(),
+  sub_chapter_ids: z.array(z.string()),
+  start_date: z.string(),
+  end_date: z.string(),
+  weekdays: z.array(z.number()),
+  skip_passed: z.boolean(),
+  status: planStatusSchema,
+  // Only for an active plan.
+  schedule_status: z.enum(["overdue", "heavy", "replanned", "ahead", "on_track"]).nullable(),
+  // Lessons moved forward today, for a one-day note.
+  replanned_lessons: z.number(),
+  // When the days left can't carry what's left at the plan's own pace.
+  suggested_end_date: z.string().nullable(),
+  today: z.string(),
+  lesson_count: z.number(),
+  done_count: z.number(),
+  total_minutes: z.number(),
+  remaining_minutes: z.number(),
+  created_at: z.string(),
+  finished_at: z.string().nullable(),
+  days: z.array(planDaySchema),
+});
+
+/** The institution's today, which a new plan starts from, and the active
+ * plan if there is one. */
+export const activeLearningPlanSchema = z.object({
+  today: z.string(),
+  plan: learningPlanResponseSchema.nullable(),
+});
+
+export const learningPlanSummarySchema = z.object({
+  id: z.string(),
+  book_id: z.string(),
+  book_title: z.string(),
+  start_date: z.string(),
+  end_date: z.string(),
+  status: planStatusSchema,
+  lesson_count: z.number(),
+  done_count: z.number(),
+  created_at: z.string(),
+  finished_at: z.string().nullable(),
 });
 
 export const entitlementResponseSchema = z.object({

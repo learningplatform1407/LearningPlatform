@@ -23,7 +23,14 @@ import type {
   documentSummaryResponseSchema,
   documentVersionResponseSchema,
   entitlementResponseSchema,
+  activeLearningPlanSchema,
   extractedContentSchema,
+  learningPlanCreateRequestSchema,
+  learningPlanPreviewSchema,
+  learningPlanRequestSchema,
+  learningPlanResponseSchema,
+  learningPlanSummarySchema,
+  learningPlanUpdateRequestSchema,
   feedAuthorSchema,
   feedCategorySchema,
   feedImageUploadUrlRequestSchema,
@@ -92,6 +99,15 @@ export type PublicProfile = z.infer<typeof publicProfileResponseSchema>;
 export type ActivityEvent = z.infer<typeof activityEventSchema>;
 export type ChallengeCreateRequest = z.infer<typeof challengeCreateRequestSchema>;
 export type Challenge = z.infer<typeof challengeResponseSchema>;
+export type LearningPlanRequest = z.infer<typeof learningPlanRequestSchema>;
+export type LearningPlanCreateRequest = z.infer<typeof learningPlanCreateRequestSchema>;
+export type LearningPlanUpdateRequest = z.infer<typeof learningPlanUpdateRequestSchema>;
+export type LearningPlanPreview = z.infer<typeof learningPlanPreviewSchema>;
+export type LearningPlan = z.infer<typeof learningPlanResponseSchema>;
+export type LearningPlanDay = LearningPlan["days"][number];
+export type LearningPlanLesson = LearningPlanDay["lessons"][number];
+export type LearningPlanSummary = z.infer<typeof learningPlanSummarySchema>;
+export type ActiveLearningPlan = z.infer<typeof activeLearningPlanSchema>;
 export type EntitlementResponse = z.infer<typeof entitlementResponseSchema>;
 export type ExtractedContent = z.infer<typeof extractedContentSchema>;
 export type DocumentVersionResponse = z.infer<typeof documentVersionResponseSchema>;

@@ -774,6 +774,25 @@ describe("createApiClient", () => {
     expect(url).toBe("http://api.test/v1/tags");
     expect(init.method ?? "GET").toBe("GET");
   });
+
+  test("getActiveLearningPlan passes through today and a null plan", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ today: "2026-10-12", plan: null }));
+
+    expect(await client().getActiveLearningPlan()).toEqual({ today: "2026-10-12", plan: null });
+    expect(lastCall(fetchMock)[0]).toBe("http://api.test/v1/learning-plans/active");
+  });
+
+  test("setPlanLessonDone ticks with PUT and unticks with DELETE", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({})).mockResolvedValueOnce(jsonResponse({}));
+
+    await client().setPlanLessonDone("p1", "d1", true);
+    const [url, init] = lastCall(fetchMock);
+    expect(url).toBe("http://api.test/v1/learning-plans/p1/lessons/d1/done");
+    expect(init.method).toBe("PUT");
+
+    await client().setPlanLessonDone("p1", "d1", false);
+    expect(lastCall(fetchMock)[1].method).toBe("DELETE");
+  });
 });
 
 describe("computeLessonCompletionPercent", () => {

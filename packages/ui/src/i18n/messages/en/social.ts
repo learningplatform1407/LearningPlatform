@@ -46,6 +46,10 @@ export const social = {
     emptyUser: "No activity yet.",
     loadMore: "Load more",
     challengeCompleted: "{name} took on {opponent} in a challenge: {score}% to {opponentScore}%",
+    planCompleted: plural({
+      one: "{name} finished a study plan for {book}: {count} lesson",
+      other: "{name} finished a study plan for {book}: {count} lessons",
+    }),
   },
   daily: {
     title: "People you follow",
