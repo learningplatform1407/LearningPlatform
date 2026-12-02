@@ -14,6 +14,9 @@ const mockGetDailyQuestionCalendar = jest.fn();
 const mockGetDailyQuestionForDate = jest.fn();
 const mockAnswerDailyQuestion = jest.fn();
 
+const mockGetActiveLearningPlan = jest.fn();
+const mockSetPlanLessonDone = jest.fn();
+
 jest.mock("@/lib/api-client", () => ({
   getApiClient: () => ({
     listRecentLessons: mockListRecentLessons,
@@ -21,6 +24,8 @@ jest.mock("@/lib/api-client", () => ({
     getDailyQuestionCalendar: mockGetDailyQuestionCalendar,
     getDailyQuestionForDate: mockGetDailyQuestionForDate,
     answerDailyQuestion: mockAnswerDailyQuestion,
+    getActiveLearningPlan: mockGetActiveLearningPlan,
+    setPlanLessonDone: mockSetPlanLessonDone,
   }),
 }));
 
@@ -112,6 +117,8 @@ beforeEach(async () => {
   mockGetDailyQuestionCalendar.mockReset();
   mockGetDailyQuestionForDate.mockReset();
   mockAnswerDailyQuestion.mockReset();
+  mockGetActiveLearningPlan.mockReset().mockResolvedValue({ today: TODAY, plan: null });
+  mockSetPlanLessonDone.mockReset();
   (router.push as jest.Mock).mockReset();
   // The dismissal marker is a real in-memory AsyncStorage here, so it would
   // otherwise leak between tests and silence the notice.
@@ -449,4 +456,64 @@ test("a day the calendar has no row for is not pressable", async () => {
   expect(screen.queryByLabelText("Friday, October 9, 2026: not answered")).toBeNull();
   // Today is always pressable, because pressing it is what draws it.
   expect(screen.getByLabelText("Today, Tuesday, October 13, 2026: not answered")).toBeTruthy();
+});
+
+test("today's plan lists the day's lessons, each with a tick", async () => {
+  mockListRecentLessons.mockResolvedValue([]);
+  mockGetDailyQuestion.mockResolvedValue({
+    for_date: TODAY,
+    server_today: TODAY,
+    answerable: false,
+    question: null,
+    attempt: null,
+  });
+  mockGetActiveLearningPlan.mockResolvedValue({
+    today: TODAY,
+    plan: {
+      id: "p1",
+      book_title: "Psychology",
+      today: TODAY,
+      weekdays: [0, 1, 2, 3, 4],
+      done_count: 0,
+      days: [
+        {
+          date: TODAY,
+          minutes: 25,
+          lessons: [
+            {
+              document_id: "d1",
+              title: "Memory",
+              sub_chapter_id: "s1",
+              sub_chapter_title: "Cognition",
+              estimated_minutes: 25,
+              done: false,
+              done_source: null,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  mockSetPlanLessonDone.mockImplementation(() => new Promise(() => {}));
+  renderScreen();
+
+  expect(await screen.findByText("Today's plan · Psychology")).toBeTruthy();
+  fireEvent.press(screen.getByRole("checkbox", { name: "Mark Memory as studied" }));
+
+  await waitFor(() => expect(mockSetPlanLessonDone).toHaveBeenCalledWith("p1", "d1", true));
+});
+
+test("without a plan the hub shows no plan card", async () => {
+  mockListRecentLessons.mockResolvedValue([]);
+  mockGetDailyQuestion.mockResolvedValue({
+    for_date: TODAY,
+    server_today: TODAY,
+    answerable: false,
+    question: null,
+    attempt: null,
+  });
+  renderScreen();
+
+  await waitFor(() => expect(mockGetActiveLearningPlan).toHaveBeenCalled());
+  expect(screen.queryByText(/Today's plan/)).toBeNull();
 });
