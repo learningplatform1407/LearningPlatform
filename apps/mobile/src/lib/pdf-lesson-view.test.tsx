@@ -48,16 +48,22 @@ function renderView(tool: PdfTool) {
         pageCount={3}
         tool={tool}
         viewportTop={0}
-        viewportHeight={800}
       />
     </QueryClientProvider>,
   );
 }
 
-/** Lays the column out at `width`, which is what gives the pages a size. */
-async function layOutColumn(width = 300) {
+/**
+ * Lays the column out at `width`, which is what gives the pages a size.
+ *
+ * `top` is where the column sits inside the lesson's scroll content -- below
+ * its header, title and dots in the real screen. Left at 0 it hides any
+ * confusion between lesson-absolute and column-relative offsets, which is
+ * exactly the bug it was left at 0 for.
+ */
+async function layOutColumn(width = 300, top = 0) {
   fireEvent(await screen.findByTestId("pdf-column"), "layout", {
-    nativeEvent: { layout: { x: 0, y: 0, width, height: 1000 } },
+    nativeEvent: { layout: { x: 0, y: top, width, height: 1000 } },
   });
 }
 
@@ -118,7 +124,6 @@ test("with a marker up, press and hold, then drag, saves a highlight letter by l
         pageCount={3}
         tool={{ type: "highlight", color: "blue" }}
         viewportTop={0}
-        viewportHeight={800}
         onMarkingChange={onMarkingChange}
       />
     </QueryClientProvider>,
@@ -295,5 +300,280 @@ describe("writing margins", () => {
       Object.assign({}, ...[style].flat(5).filter(Boolean));
     const layer = screen.getByTestId("pdf-page-row-1").props.children.at(-1);
     expect(flatten(layer.props.style).overflow).toBe("hidden");
+  });
+});
+
+describe("pinch to zoom", () => {
+  /** The box a page is laid out in, and the size its image is rendered at. */
+  function sizes(page = 1) {
+    const flatten = (style: unknown): Record<string, number> =>
+      Object.assign({}, ...[style].flat(5).filter(Boolean));
+    const row = flatten(screen.getByTestId(`pdf-page-row-${page}`).props.style);
+    const image = flatten(screen.getByTestId(`pdf-page-image-${page}`).props.style);
+    const transform = image.transform as unknown as { scale?: number }[] | undefined;
+    return { row: row.width, image: image.width, scale: transform?.[0]?.scale };
+  }
+
+  function touches(...xs: number[]) {
+    return { nativeEvent: { touches: xs.map((pageX) => ({ pageX, pageY: 100 })) } };
+  }
+
+  /**
+   * Drives the pinch through the responder props directly, rather than
+   * through fireEvent: the handlers live on a ScrollView, which the testing
+   * library treats specially and whose "responderGrant" it answers by
+   * calling onStartShouldSetResponder with no event at all. act() is what
+   * fireEvent would otherwise have done for us.
+   */
+  function pinchTo(from: [number, number], to: [number, number]) {
+    const surface = pinchSurface();
+    act(() => {
+      surface.props.onResponderGrant(touches(...from));
+      surface.props.onResponderMove(touches(...to));
+      surface.props.onResponderRelease(touches(...to));
+    });
+  }
+
+  /** The surface that claims a pinch: the horizontal pan around the pages. */
+  function pinchSurface() {
+    return screen.getByTestId("pdf-pan");
+  }
+
+  test("two fingers spreading zoom the page, and it commits when they lift", async () => {
+    renderView(null);
+    await layOutColumn(300);
+    expect(sizes().row).toBe(300);
+
+    pinchTo([100, 200], [50, 250]); // 100pt apart, then 200pt: twice
+
+    expect(sizes().row).toBe(600);
+  });
+
+  test("the page image is never resized, however far it is zoomed", async () => {
+    // The whole reason zoom is a transform: resizing a <Pdf> is what crashes
+    // AndroidPdfViewer's render thread (docs ink §6.2.1).
+    renderView(null);
+    await layOutColumn(300);
+    const atFit = sizes();
+    expect(atFit.image).toBe(220);
+    expect(atFit.scale).toBe(1);
+
+    pinchTo([100, 200], [0, 300]);
+
+    const zoomed = sizes();
+    expect(zoomed.image).toBe(220); // rendered size: unchanged
+    expect(zoomed.scale).toBe(3); // scaled into its box instead
+    expect(zoomed.row).toBe(900);
+  });
+
+  test("it does not zoom past three times, however hard you pull", async () => {
+    renderView(null);
+    await layOutColumn(300);
+
+    pinchTo([140, 160], [0, 1000]); // 20pt apart, then 1000pt: fifty times
+
+    expect(sizes().scale).toBe(3);
+  });
+
+  test("one finger is a scroll, not a pinch", async () => {
+    renderView(null);
+    await layOutColumn(300);
+    const surface = pinchSurface();
+
+    expect(surface.props.onStartShouldSetResponder(touches(100))).toBe(false);
+    expect(surface.props.onStartShouldSetResponder(touches(100, 200))).toBe(true);
+  });
+
+  test("with a tool in hand the touch belongs to the tool", async () => {
+    // Same rule the pen already follows: put it down to scroll -- and now,
+    // to zoom. It is also what keeps the pinch clear of the drawing
+    // responder entirely.
+    renderView({ type: "pen", color: "#1D1F23", size: "medium" });
+    await layOutColumn(300);
+
+    expect(pinchSurface().props.onStartShouldSetResponder(touches(100, 200))).toBe(false);
+  });
+
+  test("the lesson is told to stop scrolling while a pinch is under way", async () => {
+    const onZoomingChange = jest.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PdfLessonView
+          documentId="d1"
+          storagePath="lectures/a.pdf"
+          pageCount={3}
+          tool={null}
+          viewportTop={0}
+          onZoomingChange={onZoomingChange}
+        />
+      </QueryClientProvider>,
+    );
+    await layOutColumn(300);
+
+    const surface = pinchSurface();
+    act(() => surface.props.onResponderGrant(touches(100, 200)));
+    expect(onZoomingChange).toHaveBeenLastCalledWith(true);
+
+    act(() => surface.props.onResponderRelease(touches(100, 200)));
+    expect(onZoomingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  test("panning sideways is only offered once a page is wider than the column", async () => {
+    renderView(null);
+    await layOutColumn(300);
+    expect(pinchSurface().props.scrollEnabled).toBe(false);
+
+    pinchTo([100, 200], [50, 250]);
+
+    expect(pinchSurface().props.scrollEnabled).toBe(true);
+  });
+});
+
+describe("which pages are mounted", () => {
+  /** The pages with a real <Pdf> in them, rather than a placeholder. */
+  function mountedPages(of = 3) {
+    const pages: number[] = [];
+    for (let page = 1; page <= of; page += 1) {
+      if (screen.queryByTestId(`pdf-page-image-${page}`)) pages.push(page);
+    }
+    return pages;
+  }
+
+  test("page 1 renders first, because it fills the cache the rest read from", async () => {
+    renderView(null);
+    await layOutColumn(300);
+
+    expect(mountedPages()).toEqual([1]);
+  });
+
+  test("a zoom does not change the set, which is the crash this avoids", async () => {
+    const onZoomCommit = jest.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PdfLessonView
+          documentId="d1"
+          storagePath="lectures/a.pdf"
+          pageCount={3}
+          tool={null}
+          viewportTop={0}
+          onZoomCommit={onZoomCommit}
+        />
+      </QueryClientProvider>,
+    );
+    await layOutColumn(300);
+    const before = mountedPages();
+
+    const surface = screen.getByTestId("pdf-pan");
+    act(() => {
+      surface.props.onResponderGrant({
+        nativeEvent: {
+          touches: [
+            { pageX: 100, pageY: 100 },
+            { pageX: 200, pageY: 100 },
+          ],
+        },
+      });
+      surface.props.onResponderRelease({
+        nativeEvent: {
+          touches: [
+            { pageX: 50, pageY: 100 },
+            { pageX: 250, pageY: 100 },
+          ],
+        },
+      });
+    });
+
+    // Unmounting a <Pdf> recycles its pdfium document, and recycle() races
+    // the render thread. Zooming must therefore mount and unmount nothing.
+    expect(mountedPages()).toEqual(before);
+  });
+
+  test("what it scrolls to is in the lesson's coordinates, not the column's", async () => {
+    // The column sits 240pt down the lesson's content, below the header,
+    // title and dots. Scrolled to 2000 absolute is 1760 into the column;
+    // doubling the zoom doubles that to 3520, which is 3760 absolute. Handing
+    // back the column-relative 3520 would jump the lesson up by the header.
+    const onZoomCommit = jest.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PdfLessonView
+          documentId="d1"
+          storagePath="lectures/a.pdf"
+          pageCount={20}
+          tool={null}
+          viewportTop={2000}
+          onZoomCommit={onZoomCommit}
+        />
+      </QueryClientProvider>,
+    );
+    await layOutColumn(300, 240);
+
+    const surface = screen.getByTestId("pdf-pan");
+    act(() => {
+      surface.props.onResponderGrant({
+        nativeEvent: {
+          touches: [
+            { pageX: 100, pageY: 100 },
+            { pageX: 200, pageY: 100 },
+          ],
+        },
+      });
+      surface.props.onResponderRelease({
+        nativeEvent: {
+          touches: [
+            { pageX: 50, pageY: 100 },
+            { pageX: 250, pageY: 100 },
+          ],
+        },
+      });
+    });
+
+    expect(onZoomCommit).toHaveBeenCalledWith(240 + 2 * (2000 - 240));
+  });
+
+  test("zooming keeps the reader's place rather than leaving the offset behind", async () => {
+    const onZoomCommit = jest.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <PdfLessonView
+          documentId="d1"
+          storagePath="lectures/a.pdf"
+          pageCount={20}
+          tool={null}
+          // Scrolled a long way in: a flat offset left behind here is what
+          // would move the reader, and with them the mounted set.
+          viewportTop={2000}
+          onZoomCommit={onZoomCommit}
+        />
+      </QueryClientProvider>,
+    );
+    await layOutColumn(300);
+
+    const surface = screen.getByTestId("pdf-pan");
+    act(() => {
+      surface.props.onResponderGrant({
+        nativeEvent: {
+          touches: [
+            { pageX: 100, pageY: 100 },
+            { pageX: 200, pageY: 100 },
+          ],
+        },
+      });
+      surface.props.onResponderRelease({
+        nativeEvent: {
+          touches: [
+            { pageX: 50, pageY: 100 },
+            { pageX: 250, pageY: 100 },
+          ],
+        },
+      });
+    });
+
+    // Doubled, because the content it is an offset into has doubled.
+    expect(onZoomCommit).toHaveBeenCalledWith(4000);
   });
 });
