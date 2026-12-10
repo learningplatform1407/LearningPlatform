@@ -69,6 +69,16 @@ describe("Sidebar", () => {
     }
   });
 
+  test("names the platform at the top, linking home, until the rail is collapsed", async () => {
+    renderSidebar();
+    const main = within(screen.getByRole("navigation", { name: "Main" }));
+
+    expect(main.getByRole("link", { name: "Synapsyo" })).toHaveAttribute("href", "/learn");
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    expect(main.queryByRole("link", { name: "Synapsyo" })).not.toBeInTheDocument();
+  });
+
   test("marks the current section with aria-current", () => {
     renderSidebar();
 

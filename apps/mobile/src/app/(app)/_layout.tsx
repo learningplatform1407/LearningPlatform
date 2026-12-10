@@ -1,11 +1,12 @@
 import { Drawer, DrawerContentScrollView, DrawerItem } from "expo-router/drawer";
 import { Tabs } from "expo-router/tabs";
-import { useWindowDimensions, View } from "react-native";
+import { APP_NAME } from "@lp/ui";
+import { Text, useWindowDimensions, View } from "react-native";
 
 import { usePendingChallengeCount } from "@/lib/challenges";
 import { DailyQuestionProvider } from "@/lib/daily-question-overlay";
 import { useI18n } from "@/lib/i18n";
-import { fontWeights, spacing } from "@/lib/theme";
+import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 
 import type { DrawerContentComponentProps } from "expo-router/drawer";
 import { HIDDEN_TAB_ROUTES, NotchTabBar } from "@/lib/ui/notch-tab-bar";
@@ -50,6 +51,9 @@ function AppDrawerContent({ state, navigation, descriptors }: DrawerContentCompo
 
   return (
     <DrawerContentScrollView contentContainerStyle={styles.drawerContent}>
+      <Text style={styles.appName} accessibilityRole="header">
+        {APP_NAME}
+      </Text>
       {topRoutes.map((route) => renderItem(route, false))}
       <View style={styles.spacer} />
       {profileRoute ? renderItem(profileRoute, true) : null}
@@ -61,6 +65,14 @@ const useStyles = makeStyles((colors) => ({
   drawerContent: {
     flexGrow: 1,
     paddingVertical: spacing.md,
+  },
+  appName: {
+    fontSize: fontSizes.lg,
+    fontWeight: fontWeights.extrabold,
+    color: colors.foreground,
+    letterSpacing: -0.3,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.md,
   },
   spacer: {
     flexGrow: 1,

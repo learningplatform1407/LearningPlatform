@@ -1,8 +1,9 @@
+import { APP_NAME } from "../../../brand";
 import { plural } from "../../plural";
 import type { Messages } from "../en";
 
 export const common: Messages["common"] = {
-  appName: "LearningPlatform",
+  appName: APP_NAME,
   appDescription: "Aplicație de învățare și studiu pentru web și mobil.",
   loading: "Se încarcă...",
   save: "Salvează",

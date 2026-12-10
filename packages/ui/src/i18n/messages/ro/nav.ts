@@ -11,7 +11,6 @@ export const nav: Messages["nav"] = {
   settings: "Setări",
   questionBank: "Banca de grile",
   main: "Principal",
-  menu: "Meniu",
   openMenu: "Deschide meniul",
   closeMenu: "Închide meniul",
   mobileMenu: "Meniu mobil",

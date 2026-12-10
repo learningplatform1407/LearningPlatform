@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { MessageKey } from "@lp/ui";
+import { APP_NAME, type MessageKey } from "@lp/ui";
 import { useState, type ComponentType } from "react";
 
 import { Dot } from "@/components/dot";
@@ -84,6 +84,7 @@ export function Sidebar() {
         <Dot size="sm" aria-label={t("nav.openMenu")} onClick={() => setMobileOpen(true)}>
           <MenuIcon />
         </Dot>
+        <AppName className="ml-sm" />
       </div>
 
       {mobileOpen && (
@@ -98,7 +99,7 @@ export function Sidebar() {
             className="absolute top-0 left-0 flex h-full w-[280px] max-w-[85vw] animate-[drawer-in-left_0.25s_ease] motion-reduce:animate-none flex-col overflow-y-auto border-r border-border bg-background pt-[calc(22px+env(safe-area-inset-top,0px))] pr-3 pb-[22px] pl-3.5"
           >
             <div className="mb-3 flex items-center justify-between pl-1.5">
-              <span className="label-caps">{t("nav.menu")}</span>
+              <AppName />
               <Dot size="xs" aria-label={t("nav.closeMenu")} onClick={() => setMobileOpen(false)}>
                 <CloseIcon size={16} />
               </Dot>
@@ -122,20 +123,36 @@ export function Sidebar() {
           collapsed ? "w-[3.75rem] px-3" : "w-[15rem] pr-3 pl-3.5"
         }`}
       >
-        <button
-          type="button"
-          onClick={() => setCollapsed((value) => !value)}
-          aria-label={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
-          className={`mb-3 flex h-[31px] w-[31px] items-center justify-center rounded-sm text-[22px] leading-none font-semibold text-muted-foreground hover:bg-muted hover:text-foreground ${
-            collapsed ? "self-center" : "ml-0.5"
-          }`}
+        <div
+          className={`mb-3 flex items-center gap-xs ${collapsed ? "justify-center" : "justify-between pl-1.5"}`}
         >
-          {collapsed ? "›" : "‹"}
-        </button>
+          {/* Collapsed, the rail is too narrow for the name; the tab title still carries it. */}
+          {!collapsed && <AppName />}
+          <button
+            type="button"
+            onClick={() => setCollapsed((value) => !value)}
+            aria-label={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
+            className="flex h-[31px] w-[31px] shrink-0 items-center justify-center rounded-sm text-[22px] leading-none font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            {collapsed ? "›" : "‹"}
+          </button>
+        </div>
 
         <NavList collapsed={collapsed} isAdmin={isAdmin} pathname={pathname} />
       </nav>
     </>
+  );
+}
+
+/** The platform's name at the top of the menu, leading home. */
+function AppName({ className = "" }: { className?: string }) {
+  return (
+    <Link
+      href="/learn"
+      className={`truncate text-[17px] font-extrabold tracking-tight text-foreground hover:text-accent ${className}`}
+    >
+      {APP_NAME}
+    </Link>
   );
 }
 
