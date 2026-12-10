@@ -102,8 +102,17 @@ jest.mock("@/lib/pdf-reader", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Text } = require("react-native");
   return {
-    PdfReader: ({ documentId, height }: { documentId: string; height: number }) => (
-      <Text testID="pdf-reader">{`${documentId}:${height}`}</Text>
+    PdfReader: ({
+      documentId,
+      tool,
+    }: {
+      documentId: string;
+      tool: { type: string; color?: string } | null;
+    }) => (
+      <>
+        <Text testID="pdf-reader">{documentId}</Text>
+        <Text testID="pdf-tool">{tool ? `${tool.type}:${tool.color ?? ""}` : "none"}</Text>
+      </>
     ),
   };
 });
@@ -277,12 +286,12 @@ test("switching to PDF mode renders the lecture PDF and hides the text content",
 
   fireEvent.press(pdfToggle);
 
-  expect(await screen.findByTestId("pdf-lesson-view")).toBeTruthy();
+  expect(await screen.findByTestId("pdf-reader")).toBeTruthy();
   expect(screen.queryByText("Hello world")).toBeNull();
 
   fireEvent.press(screen.getByText("Text"));
   expect(await screen.findByText("Hello world")).toBeTruthy();
-  expect(screen.queryByTestId("pdf-lesson-view")).toBeNull();
+  expect(screen.queryByTestId("pdf-reader")).toBeNull();
 });
 
 test.each(["failed", "processing"] as const)(
@@ -305,7 +314,7 @@ test.each(["failed", "processing"] as const)(
     // perfectly readable, so the PDF simply isn't offered.
     expect(await screen.findByText("Hello world")).toBeTruthy();
     expect(screen.queryByText("PDF")).toBeNull();
-    expect(screen.queryByTestId("pdf-lesson-view")).toBeNull();
+    expect(screen.queryByTestId("pdf-reader")).toBeNull();
   },
 );
 
@@ -1865,7 +1874,7 @@ test("the tool notch stays reachable with the pen in hand", async () => {
   renderScreen();
   await screen.findByText("Hello world");
   fireEvent.press(screen.getByText("PDF"));
-  await screen.findByTestId("pdf-lesson-view");
+  await screen.findByTestId("pdf-reader");
 
   // The pen adds its three nib sizes, which is what tipped it over.
   fireEvent.press(screen.getByLabelText("Pen"));

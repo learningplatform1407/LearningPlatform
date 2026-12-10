@@ -1,5 +1,5 @@
 import type { PageImageWidth } from "@lp/api-client";
-import type { PageHighlight, PageWord, Stroke, StrokePoint } from "@lp/contracts";
+import type { PageHighlight, PageWord, Stroke } from "@lp/contracts";
 import { clearHighlightRects, highlightIndex, pageColors } from "@lp/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
@@ -21,6 +21,14 @@ import { getApiClient } from "@/lib/api-client";
 import { DrawingCanvas } from "@/lib/notebook-drawing-canvas";
 import type { PdfTool } from "@/lib/pdf-ink-edit";
 import {
+  hitsHighlight,
+  lettersOfWords,
+  MARK_HOLD_MS,
+  MARK_SLOP,
+  rectsForWords,
+  wordAt,
+} from "@/lib/pdf-words";
+import {
   clampZoom,
   doubleTapZoom,
   MIN_ZOOM,
@@ -32,15 +40,12 @@ import {
   spacerChunks,
   type PageBox,
 } from "@/lib/pdf-zoom";
-import { charWidth } from "@/lib/text-letters";
 import { fontSizes, shadows } from "@/lib/theme";
 import { makeStyles, useThemeColors } from "@/lib/theme-context";
 import { useI18n } from "@/lib/i18n";
 
 // A4 until the first page's image reports its real size.
 const DEFAULT_ASPECT = 1.414;
-// Normalised hit radius when erasing highlights, as for strokes.
-const ERASE_RADIUS = 0.02;
 
 // Past this zoom a page is half again as wide as the column, so its edges --
 // and the shadow and rounded corners that draw them -- are off the screen.
@@ -58,6 +63,8 @@ const AUTH_HEADER_STALE_MS = 5 * 60 * 1000;
 // Defined with the ink it edits, and re-exported because this module's own
 // callers have always imported it from here.
 export type { PdfTool } from "@/lib/pdf-ink-edit";
+// Re-exported because this module's tests have always asked it for them.
+export { lettersOfWords, rectsForWords, wordAt } from "@/lib/pdf-words";
 
 interface PdfLessonViewProps {
   documentId: string;
@@ -82,87 +89,6 @@ interface PdfLessonViewProps {
   onMarkingChange?: (marking: boolean) => void;
   /** A highlight or ink save failed. */
   onSaveError?: () => void;
-}
-
-// How long a finger has to rest on a page before a drag marks instead of
-// scrolling, and how far it may drift while resting -- as in the text view.
-const MARK_HOLD_MS = 250;
-const MARK_SLOP = 10;
-
-/**
- * Each word's box split into one box per letter, so a PDF highlight can
- * start and stop inside a word, as in the text view. The server gives word
- * boxes only, so each word's width is shared out between its letters by
- * their typical advance widths (lib/text-letters): exact at both ends of the
- * word, and within a letter of the print in between.
- */
-export function lettersOfWords(words: PageWord[]): PageWord[] {
-  const letters: PageWord[] = [];
-  for (const word of words) {
-    const chars = [...word.text].filter((ch) => !/\s/u.test(ch));
-    if (chars.length === 0) continue;
-    const [x0, y0, x1, y1] = word.box;
-    const total = chars.reduce((sum, ch) => sum + charWidth(ch), 0);
-    let at = x0;
-    for (const ch of chars) {
-      const next = at + ((x1 - x0) * charWidth(ch)) / total;
-      letters.push({ text: ch, line: word.line, box: [at, y0, next, y1] });
-      at = next;
-    }
-  }
-  return letters;
-}
-
-/** One rectangle per run of words on a printed line, padded a little so the
- * mark covers the whole glyphs rather than their tight boxes. */
-export function rectsForWords(words: PageWord[]): PageHighlight["rects"] {
-  const rects: PageHighlight["rects"] = [];
-  let line: number | null = null;
-  for (const { box, line: wordLine } of words) {
-    const last = rects[rects.length - 1];
-    if (last && wordLine === line) {
-      last[0] = Math.min(last[0], box[0]);
-      last[1] = Math.min(last[1], box[1]);
-      last[2] = Math.max(last[2], box[2]);
-      last[3] = Math.max(last[3], box[3]);
-    } else {
-      rects.push([...box]);
-    }
-    line = wordLine;
-  }
-  const pad = 0.002;
-  return rects.map(([x0, y0, x1, y1]) => [
-    Math.max(0, x0 - pad),
-    Math.max(0, y0 - pad),
-    Math.min(1, x1 + pad),
-    Math.min(1, y1 + pad),
-  ]);
-}
-
-/** The word (or letter) under a point, or failing that the closest one on
- * the same line height -- a point between two of them still means one. */
-export function wordAt(words: PageWord[], x: number, y: number): number | null {
-  let best: number | null = null;
-  let bestDistance = 0.05;
-  words.forEach(({ box: [x0, y0, x1, y1] }, index) => {
-    if (y < y0 - 0.01 || y > y1 + 0.01) return;
-    const distance = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
-    if (distance < bestDistance) {
-      best = index;
-      bestDistance = distance;
-    }
-  });
-  return best;
-}
-
-function hitsHighlight(highlight: PageHighlight, { x, y }: StrokePoint): boolean {
-  return highlight.rects.some(
-    ([x0, y0, x1, y1]) =>
-      x >= x0 - ERASE_RADIUS &&
-      x <= x1 + ERASE_RADIUS &&
-      y >= y0 - ERASE_RADIUS &&
-      y <= y1 + ERASE_RADIUS,
-  );
 }
 
 /**

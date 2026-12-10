@@ -1,10 +1,10 @@
 import type { PageImageWidth } from "@lp/api-client";
-import type { LessonPageInk, Stroke, StrokePoint } from "@lp/contracts";
-import { highlightIndex, PEN_SIZE_SCALE } from "@lp/ui";
+import type { LessonPageInk, PageHighlight, PageWord, Stroke, StrokePoint } from "@lp/contracts";
+import { clearHighlightRects, highlightIndex, PEN_SIZE_SCALE } from "@lp/ui";
 import { Canvas, Group, Image as SkiaImage, Path, RoundedRect } from "@shopify/react-native-skia";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { PixelRatio, type LayoutChangeEvent, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, PixelRatio, type LayoutChangeEvent, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
@@ -20,6 +20,14 @@ import { getApiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
 import { ERASER_RADIUS, eraseStrokesAtPoint, STROKE_WIDTH, type PdfTool } from "@/lib/pdf-ink-edit";
 import { inkPathData, inkStrokeWidth } from "@/lib/pdf-ink-path";
+import {
+  hitsHighlight,
+  lettersOfWords,
+  MARK_HOLD_MS,
+  rectsForWords,
+  runOf,
+  wordAt,
+} from "@/lib/pdf-words";
 import { usePageImages } from "@/lib/pdf-page-images";
 import {
   clampTransform,
@@ -158,6 +166,61 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
     ty.set(next.ty);
   }, [layout, width, height, scale, tx, ty]);
 
+  // The header the images are fetched with. react-query's structural
+  // sharing hands back the same object while the token is unchanged, so
+  // this does not disturb anything that depends on it.
+  const { data: token } = useQuery({
+    queryKey: ["api-auth-headers"],
+    queryFn: () => getApiClient().authHeaders(),
+    staleTime: AUTH_HEADER_STALE_MS,
+    refetchInterval: AUTH_HEADER_STALE_MS,
+  });
+  // An empty object means there was no token to be had: treat that as "not
+  // yet" rather than fetching a page image that will 401.
+  const headers = token && Object.keys(token).length > 0 ? token : undefined;
+
+  /** The pages to draw, 1-based as the API numbers them. */
+  const pages = useMemo(() => {
+    const list: number[] = [];
+    for (let page = view.first; page <= view.last; page += 1) list.push(page + 1);
+    return list;
+  }, [view.first, view.last]);
+
+  const sources = useMemo(() => {
+    const client = getApiClient();
+    return pages.map((page) => ({
+      page,
+      sharp: client.pageImageUrl(documentId, page, view.rung),
+      fit: client.pageImageUrl(documentId, page, fitRung),
+    }));
+  }, [pages, documentId, view.rung, fitRung]);
+
+  const images = usePageImages(
+    useMemo(
+      () => sources.flatMap(({ sharp, fit }) => (sharp === fit ? [fit] : [fit, sharp])),
+      [sources],
+    ),
+    headers,
+  );
+
+  const marking = tool?.type === "highlight";
+  const words = useQueries({
+    queries: pages.map((page) => ({
+      queryKey: ["page-words", documentId, page],
+      queryFn: () => getApiClient().getPageWords(documentId, page),
+      enabled: marking,
+      // A page's words do not change; the lecture PDF is immutable.
+      staleTime: Infinity,
+    })),
+  });
+
+  const ink = useQueries({
+    queries: pages.map((page) => ({
+      queryKey: ["page-ink", documentId, page],
+      queryFn: () => getApiClient().getPageInk(documentId, page),
+    })),
+  });
+
   const pinch = Gesture.Pinch().onChange((event) => {
     // Scaled about where the fingers are *now*, by how much they moved
     // since the last event. Incremental, so this composes with the pan
@@ -277,10 +340,14 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
       const ink = queryClient.getQueryData<LessonPageInk>(key);
       if (!ink) return;
       const strokes = eraseStrokesAtPoint(ink.strokes, { x, y }, ERASER_RADIUS);
+      // The eraser takes marks with it, as it always has.
+      const highlights = ink.highlights.filter((one) => !hitsHighlight(one, { x, y }));
       const count = (list: Stroke[]) => list.reduce((total, one) => total + one.points.length, 0);
-      if (count(strokes) === count(ink.strokes)) return;
+      if (count(strokes) === count(ink.strokes) && highlights.length === ink.highlights.length) {
+        return;
+      }
       erased.set(true);
-      queryClient.setQueryData(key, { ...ink, strokes });
+      queryClient.setQueryData(key, { strokes, highlights });
     },
     [erased, inkKey, queryClient],
   );
@@ -355,10 +422,111 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
       strokePoints.set([]);
     });
 
+  // What the finger has covered so far, as the rectangles that will be
+  // stored. Rectangles rather than word indexes, so drawing the preview
+  // needs nothing but this -- the letters themselves are worked out once,
+  // when a mark begins, and held for the drag.
+  const [preview, setPreview] = useState<{ page: number; rects: PageHighlight["rects"] } | null>(
+    null,
+  );
+  const marked = useRef<{ page: number; letters: PageWord[]; from: number; to: number } | null>(
+    null,
+  );
+
+  const mark = Gesture.Pan()
+    .enabled(marking)
+    .maxPointers(1)
+    // Hold, then drag, as in the text view: a drag that starts straight
+    // away is a scroll, and this gesture never gets to activate. One call
+    // for what the scrolling reader needed a timer and a slop radius for.
+    .activateAfterLongPress(MARK_HOLD_MS)
+    // Nothing here animates, and all of it reads React's data, so it runs
+    // where that data lives rather than hopping per frame.
+    .runOnJS(true)
+    // The selection lives in a ref because a drag re-renders this
+    // component -- each word covered is a new preview -- and the gesture
+    // in flight has to keep reading the same one.
+    // eslint-disable-next-line react-hooks/refs
+    .onStart((event) => {
+      const at = pointToPage(
+        event.x,
+        event.y,
+        { scale: scale.get(), tx: tx.get(), ty: ty.get() },
+        layout,
+      );
+      const index = pages.indexOf(at.page + 1);
+      const page = words[index]?.data;
+      const letters = page ? lettersOfWords(page.words) : [];
+      if (letters.length === 0) {
+        Alert.alert(t("lesson.pdfView.noTextTitle"), t("lesson.pdfView.noTextScan"));
+        return;
+      }
+      const word = wordAt(letters, at.u, at.v);
+      if (word === null) return;
+      marked.current = { page: at.page, letters, from: word, to: word };
+      setPreview({ page: at.page, rects: rectsForWords([letters[word]!]) });
+    })
+    // The selection lives in a ref because a drag re-renders this
+    // component -- each word covered is a new preview -- and the gesture
+    // in flight has to keep reading the same one.
+    // eslint-disable-next-line react-hooks/refs
+    .onUpdate((event) => {
+      const held = marked.current;
+      if (!held) return;
+      const on = pointOnPage(
+        event.x,
+        event.y,
+        held.page,
+        { scale: scale.get(), tx: tx.get(), ty: ty.get() },
+        layout,
+      );
+      const word = wordAt(held.letters, on.x, on.y);
+      if (word === null || word === held.to) return;
+      held.to = word;
+      setPreview({
+        page: held.page,
+        rects: rectsForWords(runOf(held.letters, held.from, held.to)),
+      });
+    })
+    // The selection lives in a ref because a drag re-renders this
+    // component -- each word covered is a new preview -- and the gesture
+    // in flight has to keep reading the same one.
+    // eslint-disable-next-line react-hooks/refs
+    .onEnd(() => {
+      const held = marked.current;
+      if (!held || tool?.type !== "highlight") return;
+      const rects = rectsForWords(runOf(held.letters, held.from, held.to));
+      const key = inkKey(held.page + 1);
+      const stored = queryClient.getQueryData<LessonPageInk>(key) ?? {
+        strokes: [],
+        highlights: [],
+      };
+      // Cut out of the marks already there before adding this one: the
+      // fills are translucent, so two left on top of each other mix into a
+      // colour that is in no swatch instead of replacing one another.
+      const next = {
+        ...stored,
+        highlights: [
+          ...clearHighlightRects(stored.highlights, rects),
+          { color: tool.color, rects },
+        ],
+      };
+      queryClient.setQueryData(key, next);
+      saveInk({ page: held.page + 1, ink: next });
+    })
+    // The selection lives in a ref because a drag re-renders this
+    // component -- each word covered is a new preview -- and the gesture
+    // in flight has to keep reading the same one.
+    // eslint-disable-next-line react-hooks/refs
+    .onFinalize(() => {
+      marked.current = null;
+      setPreview(null);
+    });
+
   // A race rather than a priority order: each of these activates on
   // something the others do not, so none of them has to wait for another
   // to fail first. Waiting is what makes a pen feel late.
-  const gesture = Gesture.Simultaneous(pinch, Gesture.Race(draw, doubleTap, pan));
+  const gesture = Gesture.Simultaneous(pinch, Gesture.Race(draw, mark, doubleTap, pan));
 
   /** Page-local, so the same rectangle clips every page -- and the stroke
    * being drawn on one, which is what keeps ink off the gap below it. */
@@ -373,50 +541,6 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
     const points = strokePoints.get();
     if (strokePage.get() < 0 || points.length === 0) return "";
     return inkPathData({ color: penColor, width: penWidth, points }, layout);
-  });
-
-  // The header the images are fetched with. react-query's structural
-  // sharing hands back the same object while the token is unchanged, so
-  // this does not disturb anything that depends on it.
-  const { data: token } = useQuery({
-    queryKey: ["api-auth-headers"],
-    queryFn: () => getApiClient().authHeaders(),
-    staleTime: AUTH_HEADER_STALE_MS,
-    refetchInterval: AUTH_HEADER_STALE_MS,
-  });
-  // An empty object means there was no token to be had: treat that as "not
-  // yet" rather than fetching a page image that will 401.
-  const headers = token && Object.keys(token).length > 0 ? token : undefined;
-
-  /** The pages to draw, 1-based as the API numbers them. */
-  const pages = useMemo(() => {
-    const list: number[] = [];
-    for (let page = view.first; page <= view.last; page += 1) list.push(page + 1);
-    return list;
-  }, [view.first, view.last]);
-
-  const sources = useMemo(() => {
-    const client = getApiClient();
-    return pages.map((page) => ({
-      page,
-      sharp: client.pageImageUrl(documentId, page, view.rung),
-      fit: client.pageImageUrl(documentId, page, fitRung),
-    }));
-  }, [pages, documentId, view.rung, fitRung]);
-
-  const images = usePageImages(
-    useMemo(
-      () => sources.flatMap(({ sharp, fit }) => (sharp === fit ? [fit] : [fit, sharp])),
-      [sources],
-    ),
-    headers,
-  );
-
-  const ink = useQueries({
-    queries: pages.map((page) => ({
-      queryKey: ["page-ink", documentId, page],
-      queryFn: () => getApiClient().getPageInk(documentId, page),
-    })),
   });
 
   // The first page's image is also what says how tall a page is. Taken
@@ -454,22 +578,31 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
                     transform={[{ translateY: pageTop(page - 1, layout) }]}
                     clip={pageClip}
                   >
-                    <RoundedRect
-                      x={0}
-                      y={0}
-                      width={layout.marginWidth}
-                      height={layout.pageHeight}
-                      r={radius}
-                      color={colors.muted}
-                    />
-                    <RoundedRect
-                      x={layout.marginWidth + layout.pageWidth}
-                      y={0}
-                      width={layout.marginWidth}
-                      height={layout.pageHeight}
-                      r={radius}
-                      color={colors.muted}
-                    />
+                    {/* The writing margins, tinted only while there is
+                        something to write with: a faint panel beside every
+                        page of a 400-page book is noise, but the moment the
+                        pen comes out it is the only thing that says you can
+                        write here. */}
+                    {inkTool && (
+                      <>
+                        <RoundedRect
+                          x={0}
+                          y={0}
+                          width={layout.marginWidth}
+                          height={layout.pageHeight}
+                          r={radius}
+                          color={colors.muted}
+                        />
+                        <RoundedRect
+                          x={layout.marginWidth + layout.pageWidth}
+                          y={0}
+                          width={layout.marginWidth}
+                          height={layout.pageHeight}
+                          r={radius}
+                          color={colors.muted}
+                        />
+                      </>
+                    )}
                     <RoundedRect
                       x={layout.marginWidth}
                       y={0}
@@ -501,6 +634,20 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
                         />
                       )),
                     )}
+                    {preview?.page === page - 1 &&
+                      tool?.type === "highlight" &&
+                      preview.rects.map(([x0, y0, x1, y1], r) => (
+                        <RoundedRect
+                          key={`preview-${r}`}
+                          x={layout.marginWidth + x0 * layout.pageWidth}
+                          y={y0 * layout.pageHeight}
+                          width={(x1 - x0) * layout.pageWidth}
+                          height={(y1 - y0) * layout.pageHeight}
+                          r={0}
+                          color={tool.color}
+                          opacity={0.5}
+                        />
+                      ))}
                     {page_?.strokes.map((stroke, index_) => (
                       <Path
                         key={index_}

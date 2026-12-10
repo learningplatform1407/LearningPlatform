@@ -303,11 +303,11 @@ function AnnotatedParagraph({
  * flips this in a second, and the losing reader gets deleted rather than
  * kept switchable -- see docs/architecture/mobile-pdf-canvas.md.
  *
- * Off, because the canvas reader is still read-only: it draws the marks
- * already on a page but does not yet take new ones. Turn it on to read and
- * to judge how it moves; it becomes the default when it can be drawn on.
+ * On: it reads, zooms, draws, erases and marks words, which is everything
+ * the scrolling reader does. That one stays a constant away until this has
+ * been through a few lessons on a device, and then it goes.
  */
-const CANVAS_READER = false;
+const CANVAS_READER = true;
 
 /** However little room is left, the canvas reader gets at least this. */
 const MIN_READER_HEIGHT = 320;
