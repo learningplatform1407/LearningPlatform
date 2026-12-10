@@ -19,8 +19,7 @@ const base = {
   streak_days: null,
   opponent: null,
   opponent_score_percent: null,
-  book_id: null,
-  book_title: null,
+  book_titles: null,
   lesson_count: null,
 };
 
@@ -40,8 +39,7 @@ const events: ActivityEvent[] = [
     ...base,
     id: "e5",
     kind: "plan_completed",
-    book_id: "b1",
-    book_title: "Psychology",
+    book_titles: ["Psychology", "Biology"],
     lesson_count: 12,
   },
 ];
@@ -55,7 +53,9 @@ test("each kind reads as a sentence, and the name and lesson open what they name
   expect(screen.getByText("Bea finished an exam with 87.5%")).toBeTruthy();
   expect(screen.getByText("Bea is on a 7-day streak")).toBeTruthy();
   expect(screen.getByText("Bea took on Cris in a challenge: 80% to 70%")).toBeTruthy();
-  expect(screen.getByText("Bea finished a study plan for Psychology: 12 lessons")).toBeTruthy();
+  expect(
+    screen.getByText("Bea finished a study plan for Psychology and Biology: 12 lessons"),
+  ).toBeTruthy();
 
   fireEvent.press(screen.getByText("Cardio"));
   expect(mockPush).toHaveBeenCalledWith("/learn/d1");

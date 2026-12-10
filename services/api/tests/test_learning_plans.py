@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.activity.models import ActivityEvent
@@ -18,6 +18,7 @@ from app.learning_plans.models import LearningPlan, LearningPlanLesson
 from app.learning_plans.schedule import (
     estimate_minutes,
     extend_for_load,
+    interleave,
     spread,
     study_days,
     weekdays_mask,
@@ -90,6 +91,14 @@ def test_the_estimate_reads_the_text_and_counts_questions() -> None:
     assert estimate_minutes(None, question_count=0) == 5
 
 
+def test_interleaving_keeps_each_books_order_and_pace() -> None:
+    # Three 5-minute lessons against two: each lesson sits at the middle of
+    # its book's minutes -- 1/6, 1/2, 5/6 against 1/4, 3/4.
+    assert interleave([[5, 5, 5], [5, 5]]) == [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2)]
+    # One long lesson against many short: the short book doesn't race ahead.
+    assert interleave([[60], [10, 10, 10, 10]]) == [(1, 0), (1, 1), (0, 0), (1, 2), (1, 3)]
+
+
 def test_extending_adds_study_days_not_calendar_days() -> None:
     friday = TODAY + timedelta(days=4)
     # Two more weekday study days after a Friday: Monday and Tuesday.
@@ -102,16 +111,18 @@ def test_extending_adds_study_days_not_calendar_days() -> None:
 @dataclass
 class Library:
     book: Book
+    other: Book
     sub_a: SubChapter
     sub_b: SubChapter
     sub_c: SubChapter
     lessons: list[Document]
     other_sub: SubChapter
+    other_lessons: list[Document]
 
 
 def _library(db: Session, author: uuid.UUID) -> Library:
     """Book "Psychology": chapter 1 has sub-chapters A (3 lessons) and B (1),
-    chapter 2 has C (1). Another book has a sub-chapter of its own."""
+    chapter 2 has C (1). Book "Biology" has sub-chapter X (2 lessons)."""
     book = Book(title="Psychology", created_by=author)
     other = Book(title="Biology", created_by=author)
     db.add_all([book, other])
@@ -137,9 +148,13 @@ def _library(db: Session, author: uuid.UUID) -> Library:
             ("C1", sub_c, 0),
         ]
     ]
-    db.add_all(lessons)
+    other_lessons = [
+        Document(title=title, sub_chapter_id=other_sub.id, order_index=index, created_by=author)
+        for index, title in enumerate(["X1", "X2"])
+    ]
+    db.add_all(lessons + other_lessons)
     db.commit()
-    return Library(book, sub_a, sub_b, sub_c, lessons, other_sub)
+    return Library(book, other, sub_a, sub_b, sub_c, lessons, other_sub, other_lessons)
 
 
 @pytest.fixture
@@ -154,7 +169,7 @@ def library(db_session: Session, learner: AuthenticatedUser) -> Library:
 
 def _body(library: Library, **overrides: object) -> dict:
     body: dict = {
-        "book_id": str(library.book.id),
+        "book_ids": [str(library.book.id)],
         # C before A on purpose: the plan follows the book, not the request.
         "sub_chapter_ids": [str(library.sub_c.id), str(library.sub_a.id), str(library.sub_b.id)],
         "start_date": TODAY.isoformat(),
@@ -166,7 +181,11 @@ def _body(library: Library, **overrides: object) -> dict:
 
 
 def _create(client: TestClient, library: Library, **overrides: object) -> dict:
-    response = client.post("/v1/learning-plans", json=_body(library, **overrides))
+    return _create_from(client, _body(library, **overrides))
+
+
+def _create_from(client: TestClient, body: dict) -> dict:
+    response = client.post("/v1/learning-plans", json=body)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -231,7 +250,9 @@ def test_creating_a_plan_stores_its_days(
     plan = _create(act_as(learner), library)
 
     assert plan["status"] == "active"
-    assert plan["book_title"] == "Psychology"
+    assert plan["books"] == [{"id": str(library.book.id), "title": "Psychology"}]
+    assert plan["book_order"] == "parallel"
+    assert plan["days"][0]["lessons"][0]["book_title"] == "Psychology"
     assert plan["schedule_status"] == "on_track"
     assert plan["lesson_count"] == 5
     assert plan["done_count"] == 0
@@ -288,7 +309,7 @@ def test_estimates_come_from_the_lesson_text(
         ({"end_date": (TODAY + timedelta(days=400)).isoformat()}, 422, "plan_too_long"),
         # A Monday-to-Friday range studied only at weekends.
         ({"weekdays": [5, 6]}, 422, "no_study_days"),
-        ({"book_id": str(uuid.uuid4())}, 404, "book_not_found"),
+        ({"book_ids": [str(uuid.uuid4())]}, 404, "book_not_found"),
     ],
 )
 def test_choices_that_cannot_make_a_plan_are_refused(
@@ -315,6 +336,99 @@ def test_sub_chapters_from_another_book_are_refused(
 
     assert response.status_code == 422
     assert response.json()["code"] == "invalid_sub_chapters"
+
+
+def _two_books(library: Library, *books: Book, **overrides: object) -> dict:
+    return _body(
+        library,
+        book_ids=[str(book.id) for book in books],
+        sub_chapter_ids=[str(library.sub_a.id), str(library.other_sub.id)],
+        **overrides,
+    )
+
+
+def test_two_books_advance_together_by_default(
+    act_as: ActAs, learner: AuthenticatedUser, library: Library
+) -> None:
+    plan = _create_from(act_as(learner), _two_books(library, library.book, library.other))
+
+    assert [book["title"] for book in plan["books"]] == ["Psychology", "Biology"]
+    assert _titles(plan) == ["A1", "X1", "A2", "X2", "A3"]
+    assert [lesson["book_title"] for day in plan["days"] for lesson in day["lessons"]] == [
+        "Psychology",
+        "Biology",
+        "Psychology",
+        "Biology",
+        "Psychology",
+    ]
+
+
+def test_books_can_follow_one_another_in_the_order_chosen(
+    act_as: ActAs, learner: AuthenticatedUser, library: Library
+) -> None:
+    body = _two_books(library, library.other, library.book, book_order="sequential")
+
+    plan = _create_from(act_as(learner), body)
+
+    assert plan["book_order"] == "sequential"
+    assert [book["title"] for book in plan["books"]] == ["Biology", "Psychology"]
+    assert _titles(plan) == ["X1", "X2", "A1", "A2", "A3"]
+
+
+@pytest.mark.parametrize(
+    ("overrides", "code"),
+    [
+        # Biology chosen, but none of its sub-chapters.
+        ({"sub_chapter_ids": ["SUB_A"]}, "empty_book"),
+        ({"book_ids": ["BOOK", "BOOK"]}, "validation_error"),
+    ],
+)
+def test_every_book_needs_sub_chapters_and_comes_once(
+    act_as: ActAs, learner: AuthenticatedUser, library: Library, overrides: dict, code: str
+) -> None:
+    names = {"SUB_A": str(library.sub_a.id), "BOOK": str(library.book.id)}
+    body = _two_books(library, library.book, library.other)
+    body.update({key: [names[value] for value in values] for key, values in overrides.items()})
+
+    response = act_as(learner).post("/v1/learning-plans/preview", json=body)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == code
+
+
+def test_deleting_a_book_leaves_the_rest_of_the_plan(
+    act_as: ActAs, learner: AuthenticatedUser, library: Library, db_session: Session
+) -> None:
+    _create_from(act_as(learner), _two_books(library, library.book, library.other))
+
+    db_session.execute(delete(Book).where(Book.id == library.other.id))
+    db_session.commit()
+
+    # Its lessons stay in the library, uncategorised, and so in the plan.
+    plan = act_as(learner).get("/v1/learning-plans/active").json()["plan"]
+    assert [book["title"] for book in plan["books"]] == ["Psychology"]
+    assert _titles(plan) == ["A1", "X1", "A2", "X2", "A3"]
+    assert [lesson["book_title"] for day in plan["days"] for lesson in day["lessons"]] == [
+        "Psychology",
+        None,
+        "Psychology",
+        None,
+        "Psychology",
+    ]
+
+
+def test_a_plan_whose_lessons_are_all_gone_ends(
+    act_as: ActAs, learner: AuthenticatedUser, library: Library, db_session: Session
+) -> None:
+    _create(act_as(learner), library, sub_chapter_ids=[str(library.sub_b.id)])
+
+    db_session.execute(delete(Book).where(Book.id == library.book.id))
+    db_session.execute(delete(Document).where(Document.id == library.lessons[3].id))
+    db_session.commit()
+
+    assert act_as(learner).get("/v1/learning-plans/active").json()["plan"] is None
+    [summary] = act_as(learner).get("/v1/learning-plans").json()
+    assert (summary["status"], summary["books"], summary["lesson_count"]) == ("abandoned", [], 0)
 
 
 def test_a_choice_with_every_lesson_passed_has_nothing_to_plan(
@@ -537,7 +651,7 @@ def test_followers_see_a_finished_plan(
 
     feed = act_as(fan).get("/v1/me/activity").json()
     line = next(event for event in feed if event["kind"] == "plan_completed")
-    assert (line["book_title"], line["lesson_count"]) == ("Psychology", 1)
+    assert (line["book_titles"], line["lesson_count"]) == (["Psychology"], 1)
 
 
 def test_today_comes_back_even_without_a_plan(act_as: ActAs, learner: AuthenticatedUser) -> None:
@@ -545,3 +659,31 @@ def test_today_comes_back_even_without_a_plan(act_as: ActAs, learner: Authentica
         "today": TODAY.isoformat(),
         "plan": None,
     }
+
+
+def test_a_plan_can_be_named_and_renamed_without_moving_lessons(
+    act_as: ActAs, learner: AuthenticatedUser, library: Library
+) -> None:
+    plan = _create(act_as(learner), library, name="  Exam prep  ")
+    assert plan["name"] == "Exam prep"
+
+    renamed = act_as(learner).patch(f"/v1/learning-plans/{plan['id']}", json={"name": "Finals"})
+
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "Finals"
+    assert renamed.json()["days"] == plan["days"]
+    assert act_as(learner).get("/v1/learning-plans").json()[0]["name"] == "Finals"
+
+    cleared = act_as(learner).patch(f"/v1/learning-plans/{plan['id']}", json={"name": " "})
+    assert cleared.json()["name"] is None
+
+
+def test_an_unnamed_plan_has_no_name_and_names_have_a_limit(
+    act_as: ActAs, learner: AuthenticatedUser, library: Library
+) -> None:
+    assert _create(act_as(learner), library)["name"] is None
+
+    too_long = act_as(learner).post(
+        "/v1/learning-plans/preview", json=_body(library, name="x" * 81)
+    )
+    assert too_long.status_code == 422

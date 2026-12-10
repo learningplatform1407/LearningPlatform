@@ -8,6 +8,7 @@
 
 import { addDays } from "../calendar";
 import { LOCALE_TAGS, type Language } from "../i18n/languages";
+import type { Translator } from "../i18n/translate";
 
 /** Quick picks for "how many days a week". */
 export const WEEKDAY_PRESETS = {
@@ -20,6 +21,12 @@ export const PLAN_DURATION_WEEKS = [1, 2, 4, 8] as const;
 
 /** A plan spans at most this many days (the API's own limit). */
 export const MAX_PLAN_DAYS = 366;
+
+/** Earlier plans shown before "Show all". */
+export const PLAN_HISTORY_PREVIEW = 3;
+
+/** The longest plan name (the API's own limit). */
+export const MAX_PLAN_NAME_LENGTH = 80;
 
 /** Daily load past which the wizard asks whether that's really the plan. */
 export const HEAVY_DAILY_MINUTES = 120;
@@ -111,4 +118,27 @@ export function formatPlanDate(date: string, language: Language = "en"): string 
 export function splitMinutes(minutes: number): { hours: number; minutes: number } {
   const rounded = Math.max(0, Math.round(minutes));
   return { hours: Math.floor(rounded / 60), minutes: rounded % 60 };
+}
+
+/** A plan's books as one title: "Psychology", "Psychology and Biology",
+ * "Psychology, Biology and 2 more". */
+export function formatBookList(titles: readonly string[], t: Translator["t"]): string {
+  const [first = t("plan.removedBooks"), second] = titles;
+  if (second === undefined) return first;
+  if (titles.length === 2) return t("plan.bookPair", { first, second });
+  return t("plan.bookMore", { first, second, count: titles.length - 2 });
+}
+
+/** What a plan is called: the learner's name for it, or else its books. */
+export function formatPlanTitle(
+  plan: { name: string | null; books: readonly { title: string }[] },
+  t: Translator["t"],
+): string {
+  return (
+    plan.name ??
+    formatBookList(
+      plan.books.map((book) => book.title),
+      t,
+    )
+  );
 }

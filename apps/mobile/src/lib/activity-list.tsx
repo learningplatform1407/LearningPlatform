@@ -1,5 +1,5 @@
 import type { ActivityEvent } from "@lp/contracts";
-import { formatPostDate } from "@lp/ui";
+import { formatBookList, formatPostDate } from "@lp/ui";
 import { router } from "expo-router";
 import { Text, View } from "react-native";
 
@@ -70,7 +70,7 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
     sentence = rich(
       t("social.activity.planCompleted", {
         count: event.lesson_count ?? 0,
-        book: event.book_title ?? "",
+        book: formatBookList(event.book_titles ?? [], t),
       }),
       { name },
     );

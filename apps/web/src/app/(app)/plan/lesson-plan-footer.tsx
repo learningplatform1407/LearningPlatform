@@ -28,8 +28,7 @@ export function LessonPlanFooter({ documentId }: { documentId: string }) {
         <Link href="/plan" className="font-bold text-accent hover:underline">
           {t("plan.inPlan")}
         </Link>
-        {" · "}
-        {plan.book_title}
+        {lesson.book_title && ` · ${lesson.book_title}`}
       </p>
       <Button
         variant={lesson.done ? "success" : "secondary"}

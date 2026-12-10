@@ -35,7 +35,7 @@ def complete_if_finished(db: Session, plan: LearningPlan, *, now: datetime) -> N
         kind=ActivityKind.PLAN_COMPLETED,
         now=now,
         subject_id=plan.id,
-        payload={"book_id": str(plan.book_id), "lesson_count": total},
+        payload={"book_ids": list(plan.book_ids), "lesson_count": total},
     )
 
 

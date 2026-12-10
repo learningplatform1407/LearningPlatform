@@ -88,9 +88,8 @@ export const activityEventSchema = z.object({
   // challenge_completed; `score_percent` is the author's own.
   opponent: activityActorSchema.nullable(),
   opponent_score_percent: z.number().nullable(),
-  // plan_completed
-  book_id: z.string().nullable(),
-  book_title: z.string().nullable(),
+  // plan_completed: the plan's books still in the library.
+  book_titles: z.array(z.string()).nullable(),
   lesson_count: z.number().nullable(),
 });
 
@@ -125,15 +124,23 @@ export const challengeResponseSchema = z.object({
     .nullable(),
 });
 
-/** What a learner chooses in the plan wizard. Dates are YYYY-MM-DD;
+/** The plan's books are mixed so they advance together, or follow one
+ * another in the order chosen. */
+export const planBookOrderSchema = z.enum(["parallel", "sequential"]);
+
+/** What a learner chooses in the plan wizard. `book_ids` are in the order
+ * chosen, each with at least one of `sub_chapter_ids`. Dates are YYYY-MM-DD;
  * `weekdays` run 0 (Monday) to 6 (Sunday). */
 export const learningPlanRequestSchema = z.object({
-  book_id: z.string(),
+  book_ids: z.array(z.string()).min(1).max(10),
+  book_order: planBookOrderSchema,
   sub_chapter_ids: z.array(z.string()).min(1),
   start_date: z.string(),
   end_date: z.string(),
   weekdays: z.array(z.number().int().min(0).max(6)).min(1),
   skip_passed: z.boolean(),
+  // Blank or missing: the plan goes by its books.
+  name: z.string().max(80).nullable().optional(),
 });
 
 export const learningPlanCreateRequestSchema = learningPlanRequestSchema.extend({
@@ -142,6 +149,8 @@ export const learningPlanCreateRequestSchema = learningPlanRequestSchema.extend(
 });
 
 export const learningPlanUpdateRequestSchema = z.object({
+  // Renaming alone doesn't re-spread the plan; blank clears the name.
+  name: z.string().max(80).nullable().optional(),
   end_date: z.string().optional(),
   weekdays: z.array(z.number().int().min(0).max(6)).min(1).optional(),
 });
@@ -149,6 +158,9 @@ export const learningPlanUpdateRequestSchema = z.object({
 const planLessonSchema = z.object({
   document_id: z.string(),
   title: z.string(),
+  // Null once the lesson's book is deleted (the lesson stays, uncategorised).
+  book_id: z.string().nullable(),
+  book_title: z.string().nullable(),
   sub_chapter_id: z.string().nullable(),
   sub_chapter_title: z.string().nullable(),
   estimated_minutes: z.number(),
@@ -161,6 +173,8 @@ const planDaySchema = z.object({
   minutes: z.number(),
   lessons: z.array(planLessonSchema),
 });
+
+const planBookSchema = z.object({ id: z.string(), title: z.string() });
 
 const planStatusSchema = z.enum(["active", "completed", "abandoned"]);
 
@@ -178,8 +192,10 @@ export const learningPlanPreviewSchema = z.object({
 
 export const learningPlanResponseSchema = z.object({
   id: z.string(),
-  book_id: z.string(),
-  book_title: z.string(),
+  name: z.string().nullable(),
+  // The plan's books still in the library, in the order chosen.
+  books: z.array(planBookSchema),
+  book_order: planBookOrderSchema,
   sub_chapter_ids: z.array(z.string()),
   start_date: z.string(),
   end_date: z.string(),
@@ -211,8 +227,8 @@ export const activeLearningPlanSchema = z.object({
 
 export const learningPlanSummarySchema = z.object({
   id: z.string(),
-  book_id: z.string(),
-  book_title: z.string(),
+  name: z.string().nullable(),
+  books: z.array(planBookSchema),
   start_date: z.string(),
   end_date: z.string(),
   status: planStatusSchema,

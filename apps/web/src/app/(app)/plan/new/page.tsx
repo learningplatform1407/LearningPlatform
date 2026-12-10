@@ -2,12 +2,14 @@
 
 import type { BankTreeBook, BankTreeChapter } from "@lp/api-client";
 import { computeLessonCompletionPercent } from "@lp/api-client";
-import type { LearningPlanRequest } from "@lp/contracts";
+import type { LearningPlanRequest, PlanBookOrder } from "@lp/contracts";
 import {
   addDays,
+  formatBookList,
   formatPlanDate,
   HEAVY_DAILY_MINUTES,
   MAX_PLAN_DAYS,
+  MAX_PLAN_NAME_LENGTH,
   PLAN_DURATION_WEEKS,
   planEndDate,
   weekdayLabels,
@@ -63,6 +65,10 @@ function bookLessons(book: BankTreeBook): number {
   return book.chapters.reduce((sum, chapter) => sum + chapterLessons(chapter), 0);
 }
 
+function subChaptersOf(book: BankTreeBook): string[] {
+  return book.chapters.flatMap((chapter) => chapter.sub_chapters.map((sub) => sub.id));
+}
+
 /** A row with a checkbox: a chapter or a sub-chapter. */
 function CheckRow({
   checked,
@@ -110,7 +116,9 @@ export default function NewPlanPage() {
   });
 
   const [step, setStep] = useState(0);
-  const [bookId, setBookId] = useState<string | null>(null);
+  // In the order picked, which is the order "one after another" follows.
+  const [bookIds, setBookIds] = useState<string[]>([]);
+  const [bookOrder, setBookOrder] = useState<PlanBookOrder>("parallel");
   const [chapterIds, setChapterIds] = useState<string[]>([]);
   const [subChapterIds, setSubChapterIds] = useState<string[]>([]);
   const [skipPassed, setSkipPassed] = useState(true);
@@ -118,18 +126,26 @@ export default function NewPlanPage() {
   const [weeks, setWeeks] = useState<number | null>(2);
   const [customEnd, setCustomEnd] = useState<string | null>(null);
   const [weekdays, setWeekdays] = useState<number[]>([...WEEKDAY_PRESETS[5]]);
+  const [name, setName] = useState("");
   const [confirmReplace, setConfirmReplace] = useState(false);
 
   const today = active.data?.today ?? null;
-  const book: BankTreeBook | undefined = tree.data?.books.find((node) => node.id === bookId);
-  const chosenChapters = book?.chapters.filter((chapter) => chapterIds.includes(chapter.id)) ?? [];
+  const books = bookIds.flatMap((id) => tree.data?.books.find((node) => node.id === id) ?? []);
+  const severalBooks = books.length > 1;
+  const everyBookHasChapter = books.every((book) =>
+    book.chapters.some((chapter) => chapterIds.includes(chapter.id)),
+  );
+  const everyBookHasSubChapter = books.every((book) =>
+    subChaptersOf(book).some((id) => subChapterIds.includes(id)),
+  );
   const startDate = today ? (startTomorrow ? addDays(today, 1) : today) : null;
   const endDate = startDate ? (customEnd ?? planEndDate(startDate, weeks ?? 2)) : null;
 
   const request: LearningPlanRequest | null =
-    bookId && startDate && endDate && subChapterIds.length > 0 && weekdays.length > 0
+    books.length > 0 && everyBookHasSubChapter && startDate && endDate && weekdays.length > 0
       ? {
-          book_id: bookId,
+          book_ids: bookIds,
+          book_order: bookOrder,
           sub_chapter_ids: subChapterIds,
           start_date: startDate,
           end_date: endDate,
@@ -147,7 +163,8 @@ export default function NewPlanPage() {
 
   const create = useMutation({
     mutationFn: (replace: boolean) =>
-      getBrowserApiClient().createLearningPlan({ ...request!, replace }),
+      // The name stays out of `request`: typing it shouldn't re-run the preview.
+      getBrowserApiClient().createLearningPlan({ ...request!, name: name.trim() || null, replace }),
     onSuccess: (plan) => {
       queryClient.setQueryData(ACTIVE_PLAN_KEY, { today: plan.today, plan });
       void queryClient.invalidateQueries({ queryKey: PLAN_HISTORY_KEY });
@@ -155,20 +172,25 @@ export default function NewPlanPage() {
     },
   });
 
-  function chooseBook(id: string) {
-    if (id !== bookId) {
-      setBookId(id);
-      setChapterIds([]);
-      setSubChapterIds([]);
+  function toggleBook(book: BankTreeBook) {
+    if (!bookIds.includes(book.id)) {
+      setBookIds([...bookIds, book.id]);
+      return;
     }
-    setStep(1);
+    // Dropping a book drops what was chosen in it.
+    const chapters = book.chapters.map((chapter) => chapter.id);
+    const subs = subChaptersOf(book);
+    setBookIds(bookIds.filter((id) => id !== book.id));
+    setChapterIds(chapterIds.filter((id) => !chapters.includes(id)));
+    setSubChapterIds(subChapterIds.filter((id) => !subs.includes(id)));
   }
 
   function setChapters(ids: string[]) {
     setChapterIds(ids);
     // Every sub-chapter of the chosen chapters starts ticked.
     setSubChapterIds(
-      (book?.chapters ?? [])
+      books
+        .flatMap((book) => book.chapters)
         .filter((chapter) => ids.includes(chapter.id))
         .flatMap((chapter) => chapter.sub_chapters.map((sub) => sub.id)),
     );
@@ -180,8 +202,9 @@ export default function NewPlanPage() {
   }
 
   const canContinue =
-    (step === 1 && chapterIds.length > 0) ||
-    (step === 2 && subChapterIds.length > 0) ||
+    (step === 0 && books.length > 0) ||
+    (step === 1 && everyBookHasChapter) ||
+    (step === 2 && everyBookHasSubChapter) ||
     (step === 3 && endDate !== null) ||
     (step === 4 && weekdays.length > 0);
 
@@ -205,29 +228,69 @@ export default function NewPlanPage() {
           <p className="mt-md text-sm text-muted-foreground">{t("plan.wizard.noBooks")}</p>
         )}
         <ul className="m-0 mt-md grid list-none gap-sm p-0 sm:grid-cols-2">
-          {tree.data.books.map((node) => (
-            <li key={node.id}>
-              <Card
-                as="button"
-                type="button"
-                interactive
-                aria-pressed={node.id === bookId}
-                onClick={() => chooseBook(node.id)}
-                className="w-full p-md text-left aria-pressed:border-accent"
-              >
-                <span className="block text-ui font-extrabold text-foreground">{node.title}</span>
-                <span className="block text-caption text-muted-foreground">
-                  {t("plan.wizard.lessonCount", { count: bookLessons(node) })}
-                </span>
-                <ProgressBar percent={computeLessonCompletionPercent(node)} />
-              </Card>
-            </li>
-          ))}
+          {tree.data.books.map((node) => {
+            const position = bookIds.indexOf(node.id) + 1;
+            const numbered = position > 0 && severalBooks && bookOrder === "sequential";
+            return (
+              <li key={node.id}>
+                <Card
+                  as="button"
+                  type="button"
+                  interactive
+                  aria-pressed={position > 0}
+                  aria-label={
+                    numbered
+                      ? t("plan.wizard.orderNumber", { title: node.title, position })
+                      : undefined
+                  }
+                  onClick={() => toggleBook(node)}
+                  className="w-full p-md text-left aria-pressed:border-accent"
+                >
+                  <span className="flex items-baseline justify-between gap-sm">
+                    <span className="text-ui font-extrabold text-foreground">{node.title}</span>
+                    {numbered && (
+                      <span className="text-caption font-extrabold text-accent">{position}</span>
+                    )}
+                  </span>
+                  <span className="block text-caption text-muted-foreground">
+                    {t("plan.wizard.lessonCount", { count: bookLessons(node) })}
+                  </span>
+                  <ProgressBar percent={computeLessonCompletionPercent(node)} />
+                </Card>
+              </li>
+            );
+          })}
         </ul>
+        {severalBooks && (
+          <fieldset className="mt-lg border-0 p-0">
+            <legend className="mb-xs text-sm font-bold text-foreground">
+              {t("plan.wizard.orderTitle")}
+            </legend>
+            <div className="flex flex-wrap gap-xs">
+              <Chip
+                aria-pressed={bookOrder === "parallel"}
+                onClick={() => setBookOrder("parallel")}
+              >
+                {t("plan.wizard.orderParallel")}
+              </Chip>
+              <Chip
+                aria-pressed={bookOrder === "sequential"}
+                onClick={() => setBookOrder("sequential")}
+              >
+                {t("plan.wizard.orderSequential")}
+              </Chip>
+            </div>
+            <p className="mt-xs text-toc text-muted-foreground">
+              {bookOrder === "parallel"
+                ? t("plan.wizard.orderParallelHint")
+                : t("plan.wizard.orderSequentialHint")}
+            </p>
+          </fieldset>
+        )}
       </>
     );
-  } else if (step === 1 && book) {
-    const allIds = book.chapters.map((chapter) => chapter.id);
+  } else if (step === 1) {
+    const allIds = books.flatMap((book) => book.chapters.map((chapter) => chapter.id));
     body = (
       <>
         <div className="flex flex-wrap items-baseline justify-between gap-sm">
@@ -243,17 +306,25 @@ export default function NewPlanPage() {
               : t("plan.wizard.selectAll")}
           </Button>
         </div>
-        <ul className="m-0 mt-sm list-none p-0">
-          {book.chapters.map((chapter) => (
-            <CheckRow
-              key={chapter.id}
-              checked={chapterIds.includes(chapter.id)}
-              onChange={() => setChapters(toggled(chapterIds, chapter.id))}
-              title={chapter.title}
-              detail={t("plan.wizard.lessonCount", { count: chapterLessons(chapter) })}
-            />
-          ))}
-        </ul>
+        {books.map((book) => (
+          <section key={book.id} className="mt-sm">
+            {severalBooks && <h3 className="label-caps m-0 mt-md">{book.title}</h3>}
+            <ul className="m-0 list-none p-0">
+              {book.chapters.map((chapter) => (
+                <CheckRow
+                  key={chapter.id}
+                  checked={chapterIds.includes(chapter.id)}
+                  onChange={() => setChapters(toggled(chapterIds, chapter.id))}
+                  title={chapter.title}
+                  detail={t("plan.wizard.lessonCount", { count: chapterLessons(chapter) })}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
+        {severalBooks && chapterIds.length > 0 && !everyBookHasChapter && (
+          <p className="mt-md text-toc text-hard">{t("plan.wizard.eachBookChapters")}</p>
+        )}
       </>
     );
   } else if (step === 2) {
@@ -263,30 +334,39 @@ export default function NewPlanPage() {
           {t("plan.wizard.subChaptersTitle")}
         </h2>
         <p className="mt-xs text-toc text-muted-foreground">{t("plan.wizard.subChaptersHint")}</p>
-        {chosenChapters.map((chapter) => (
-          <section key={chapter.id} className="mt-md">
-            <h3 className="label-caps m-0">{chapter.title}</h3>
-            <ul className="m-0 list-none p-0">
-              {chapter.sub_chapters.map((sub) => {
-                const passed = sub.lessons.filter(
-                  (lesson) => lesson.completed_lesson_count > 0,
-                ).length;
-                return (
-                  <CheckRow
-                    key={sub.id}
-                    checked={subChapterIds.includes(sub.id)}
-                    onChange={() => setSubChapterIds(toggled(subChapterIds, sub.id))}
-                    title={sub.title}
-                    detail={t("plan.wizard.lessonCount", { count: sub.lessons.length })}
-                    extra={
-                      passed > 0 && <Tag>{t("plan.wizard.passedCount", { count: passed })}</Tag>
-                    }
-                  />
-                );
-              })}
-            </ul>
-          </section>
-        ))}
+        {books.flatMap((book) =>
+          book.chapters
+            .filter((chapter) => chapterIds.includes(chapter.id))
+            .map((chapter) => (
+              <section key={chapter.id} className="mt-md">
+                <h3 className="label-caps m-0">
+                  {severalBooks ? `${book.title} · ${chapter.title}` : chapter.title}
+                </h3>
+                <ul className="m-0 list-none p-0">
+                  {chapter.sub_chapters.map((sub) => {
+                    const passed = sub.lessons.filter(
+                      (lesson) => lesson.completed_lesson_count > 0,
+                    ).length;
+                    return (
+                      <CheckRow
+                        key={sub.id}
+                        checked={subChapterIds.includes(sub.id)}
+                        onChange={() => setSubChapterIds(toggled(subChapterIds, sub.id))}
+                        title={sub.title}
+                        detail={t("plan.wizard.lessonCount", { count: sub.lessons.length })}
+                        extra={
+                          passed > 0 && <Tag>{t("plan.wizard.passedCount", { count: passed })}</Tag>
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              </section>
+            )),
+        )}
+        {severalBooks && !everyBookHasSubChapter && (
+          <p className="mt-md text-toc text-hard">{t("plan.wizard.eachBookSubChapters")}</p>
+        )}
         <label className="mt-md flex items-center gap-sm text-toc font-bold text-foreground">
           <input
             type="checkbox"
@@ -426,6 +506,23 @@ export default function NewPlanPage() {
                 })}
               </p>
             )}
+            <label className="mt-md flex max-w-[24rem] flex-col gap-xs text-sm font-bold text-foreground">
+              {t("plan.nameLabel")}
+              <input
+                type="text"
+                value={name}
+                maxLength={MAX_PLAN_NAME_LENGTH}
+                placeholder={formatBookList(
+                  books.map((book) => book.title),
+                  t,
+                )}
+                onChange={(event) => setName(event.target.value)}
+                className="rounded-md border border-border bg-background px-sm py-xs font-normal"
+              />
+              <span className="text-caption font-normal text-muted-foreground">
+                {t("plan.nameHint")}
+              </span>
+            </label>
             <PlanSchedule days={data.days} today={today} />
           </>
         )}
@@ -502,11 +599,9 @@ export default function NewPlanPage() {
               {create.isPending ? t("plan.wizard.creating") : t("plan.wizard.create")}
             </Button>
           ) : (
-            step > 0 && (
-              <Button disabled={!canContinue} onClick={() => setStep(step + 1)}>
-                {t("plan.wizard.next")}
-              </Button>
-            )
+            <Button disabled={!canContinue} onClick={() => setStep(step + 1)}>
+              {t("plan.wizard.next")}
+            </Button>
           )}
         </div>
       </div>

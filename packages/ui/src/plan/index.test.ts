@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest";
 
 import {
   daysBetween,
+  formatBookList,
+  formatPlanTitle,
   formatPlanDay,
   groupByWeek,
   planEndDate,
@@ -10,6 +12,7 @@ import {
   weekdayOf,
   weekStart,
 } from "./index";
+import { getTranslator } from "../i18n";
 
 // 2026-10-12 is a Monday.
 describe("plan dates", () => {
@@ -48,5 +51,31 @@ describe("plan dates", () => {
   test("minutes split into hours", () => {
     expect(splitMinutes(80)).toEqual({ hours: 1, minutes: 20 });
     expect(splitMinutes(39.6)).toEqual({ hours: 0, minutes: 40 });
+  });
+});
+
+describe("formatBookList", () => {
+  const { t } = getTranslator("en");
+
+  test("names one or two books, then counts the rest", () => {
+    expect(formatBookList(["Psychology"], t)).toBe("Psychology");
+    expect(formatBookList(["Psychology", "Biology"], t)).toBe("Psychology and Biology");
+    expect(formatBookList(["Psychology", "Biology", "Art", "Law"], t)).toBe(
+      "Psychology, Biology and 2 more",
+    );
+  });
+
+  test("says so when every book is gone", () => {
+    expect(formatBookList([], t)).toBe("Removed books");
+  });
+});
+
+describe("formatPlanTitle", () => {
+  const { t } = getTranslator("en");
+  const books = [{ title: "Psychology" }, { title: "Biology" }];
+
+  test("is the learner's name for the plan, or else its books", () => {
+    expect(formatPlanTitle({ name: "Exam prep", books }, t)).toBe("Exam prep");
+    expect(formatPlanTitle({ name: null, books }, t)).toBe("Psychology and Biology");
   });
 });

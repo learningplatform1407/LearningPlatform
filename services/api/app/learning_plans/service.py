@@ -16,6 +16,7 @@ from app.learning_plans.constants import (
     HEAVY_LOAD_FACTOR,
     MAX_PLAN_DAYS,
     MAX_PLANS_LISTED,
+    BookOrder,
     DoneSource,
     PlanStatus,
     ScheduleStatus,
@@ -25,6 +26,7 @@ from app.learning_plans.recording import complete_if_finished
 from app.learning_plans.schedule import (
     estimate_minutes,
     extend_for_load,
+    interleave,
     mask_weekdays,
     spread,
     study_days,
@@ -37,6 +39,7 @@ from app.learning_plans.schemas import (
     LearningPlanResponse,
     LearningPlanSummaryResponse,
     LearningPlanUpdateRequest,
+    PlanBookResponse,
     PlanDayResponse,
     PlanLessonResponse,
 )
@@ -48,6 +51,8 @@ from app.sub_chapters.models import SubChapter
 class _Lesson:
     document_id: uuid.UUID
     title: str
+    book_id: uuid.UUID | None
+    book_title: str | None
     sub_chapter_id: uuid.UUID | None
     sub_chapter_title: str | None
     minutes: int
@@ -69,23 +74,33 @@ def _no_study_days() -> ApiError:
 def _resolve_lessons(
     db: Session, user_id: uuid.UUID, request: LearningPlanRequest
 ) -> tuple[list[_Lesson], int]:
-    """The lessons of the chosen sub-chapters, in book order, each with its
-    time estimate; and how many were left out for being passed already."""
-    if db.get(Book, request.book_id) is None:
+    """The lessons of the chosen sub-chapters, each with its time estimate,
+    in the plan's order -- each book in its own order, the books one after
+    another or mixed, as asked; and how many were left out for being passed
+    already."""
+    book_ids = request.book_ids
+    book_titles = dict(
+        db.execute(select(Book.id, Book.title).where(Book.id.in_(book_ids))).tuples().all()
+    )
+    if len(book_titles) != len(book_ids):
         raise ApiError(404, "book_not_found", "Book not found")
+    book_position = {book_id: index for index, book_id in enumerate(book_ids)}
     wanted = set(request.sub_chapter_ids)
     sub_chapters = db.execute(
-        select(SubChapter.id, SubChapter.title)
+        select(SubChapter.id, SubChapter.title, Chapter.book_id)
         .join(Chapter, Chapter.id == SubChapter.chapter_id)
-        .where(SubChapter.id.in_(wanted), Chapter.book_id == request.book_id)
+        .where(SubChapter.id.in_(wanted), Chapter.book_id.in_(book_ids))
         .order_by(Chapter.order_index, Chapter.created_at, SubChapter.order_index)
     ).all()
     if len(sub_chapters) != len(wanted):
         raise ApiError(
-            422, "invalid_sub_chapters", "Every sub-chapter must belong to the chosen book"
+            422, "invalid_sub_chapters", "Every sub-chapter must belong to a chosen book"
         )
+    if {row.book_id for row in sub_chapters} != set(book_ids):
+        raise ApiError(422, "empty_book", "Choose at least one sub-chapter from every book")
+    sub_chapters = sorted(sub_chapters, key=lambda row: book_position[row.book_id])  # stable
     sub_chapter_order = {row.id: index for index, row in enumerate(sub_chapters)}
-    sub_chapter_titles = {row.id: row.title for row in sub_chapters}
+    sub_chapter_info = {row.id: row for row in sub_chapters}
 
     rows = db.execute(
         select(
@@ -98,23 +113,36 @@ def _resolve_lessons(
     rows = sorted(rows, key=lambda row: sub_chapter_order[row.sub_chapter_id])  # stable
 
     question_counts, passed = get_lesson_pass_state(db, user_id)
-    lessons: list[_Lesson] = []
+    by_book: list[list[_Lesson]] = [[] for _ in book_ids]
     skipped = 0
     for row in rows:
         if request.skip_passed and row.id in passed:
             skipped += 1
             continue
-        lessons.append(
+        sub_chapter = sub_chapter_info[row.sub_chapter_id]
+        by_book[book_position[sub_chapter.book_id]].append(
             _Lesson(
                 document_id=row.id,
                 title=row.title,
+                book_id=sub_chapter.book_id,
+                book_title=book_titles[sub_chapter.book_id],
                 sub_chapter_id=row.sub_chapter_id,
-                sub_chapter_title=sub_chapter_titles[row.sub_chapter_id],
+                sub_chapter_title=sub_chapter.title,
                 minutes=estimate_minutes(
                     _as_dict(row.extracted_content), question_counts.get(row.id, 0)
                 ),
             )
         )
+    if request.book_order == BookOrder.PARALLEL:
+        groups = [group for group in by_book if group]
+        lessons = [
+            groups[group][index]
+            for group, index in interleave(
+                [[lesson.minutes for lesson in group] for group in groups]
+            )
+        ]
+    else:
+        lessons = [lesson for group in by_book for lesson in group]
     if not lessons:
         raise ApiError(422, "no_lessons", "There are no lessons left to plan in that choice")
     return lessons, skipped
@@ -155,6 +183,8 @@ def _days(
             PlanLessonResponse(
                 document_id=lesson.document_id,
                 title=lesson.title,
+                book_id=lesson.book_id,
+                book_title=lesson.book_title,
                 sub_chapter_id=lesson.sub_chapter_id,
                 sub_chapter_title=lesson.sub_chapter_title,
                 estimated_minutes=lesson.minutes,
@@ -250,7 +280,9 @@ def create_plan(
 
     plan = LearningPlan(
         user_id=user_id,
-        book_id=request.book_id,
+        name=request.name,
+        book_ids=[str(book_id) for book_id in request.book_ids],
+        book_order=request.book_order,
         sub_chapter_ids=[str(sub_chapter_id) for sub_chapter_id in request.sub_chapter_ids],
         start_date=request.start_date,
         end_date=request.end_date,
@@ -301,7 +333,9 @@ def _replan(plan: LearningPlan, lessons: list[LearningPlanLesson], today: date) 
     return moved
 
 
-def get_active_plan(db: Session, user_id: uuid.UUID, *, today: date) -> LearningPlanResponse | None:
+def get_active_plan(
+    db: Session, user_id: uuid.UUID, *, now: datetime, today: date
+) -> LearningPlanResponse | None:
     """The active plan, first catching it up with the calendar: unfinished
     lessons whose day has passed are spread over the days left.
 
@@ -313,6 +347,12 @@ def get_active_plan(db: Session, user_id: uuid.UUID, *, today: date) -> Learning
     if plan is None:
         return None
     lessons = _plan_lessons(db, plan.id)
+    if not lessons:
+        # Every lesson's gone from the library, books and all: nothing to follow.
+        plan.status = PlanStatus.ABANDONED
+        plan.finished_at = now
+        db.commit()
+        return None
     overdue = any(lesson.done_at is None and lesson.scheduled_date < today for lesson in lessons)
     if overdue:
         moved = _replan(plan, lessons, today)
@@ -325,21 +365,39 @@ def get_active_plan(db: Session, user_id: uuid.UUID, *, today: date) -> Learning
     return _response(db, plan, today, lessons)
 
 
+def _books(db: Session, plans: list[LearningPlan]) -> dict[uuid.UUID, list[PlanBookResponse]]:
+    """Each plan's books still in the library, in the order chosen."""
+    ids = {uuid.UUID(book_id) for plan in plans for book_id in plan.book_ids}
+    titles = (
+        dict(db.execute(select(Book.id, Book.title).where(Book.id.in_(ids))).tuples().all())
+        if ids
+        else {}
+    )
+    return {
+        plan.id: [
+            PlanBookResponse(id=book_id, title=titles[book_id])
+            for book_id in map(uuid.UUID, plan.book_ids)
+            if book_id in titles
+        ]
+        for plan in plans
+    }
+
+
 def list_plans(db: Session, user_id: uuid.UUID) -> list[LearningPlanSummaryResponse]:
     plans = list(
-        db.execute(
-            select(LearningPlan, Book.title)
-            .join(Book, Book.id == LearningPlan.book_id)
+        db.scalars(
+            select(LearningPlan)
             .where(LearningPlan.user_id == user_id)
             .order_by(LearningPlan.created_at.desc())
             .limit(MAX_PLANS_LISTED)
-        ).tuples()
+        )
     )
+    books = _books(db, plans)
     counts: dict[uuid.UUID, tuple[int, int]] = {}
     if plans:
         for plan_id, done_at in db.execute(
             select(LearningPlanLesson.plan_id, LearningPlanLesson.done_at).where(
-                LearningPlanLesson.plan_id.in_([plan.id for plan, _ in plans])
+                LearningPlanLesson.plan_id.in_([plan.id for plan in plans])
             )
         ).tuples():
             total, done = counts.get(plan_id, (0, 0))
@@ -347,8 +405,8 @@ def list_plans(db: Session, user_id: uuid.UUID) -> list[LearningPlanSummaryRespo
     return [
         LearningPlanSummaryResponse(
             id=plan.id,
-            book_id=plan.book_id,
-            book_title=book_title,
+            name=plan.name,
+            books=books[plan.id],
             start_date=plan.start_date,
             end_date=plan.end_date,
             status=PlanStatus(plan.status),
@@ -357,7 +415,7 @@ def list_plans(db: Session, user_id: uuid.UUID) -> list[LearningPlanSummaryRespo
             created_at=plan.created_at,
             finished_at=plan.finished_at,
         )
-        for plan, book_title in plans
+        for plan in plans
     ]
 
 
@@ -369,9 +427,15 @@ def update_plan(
     *,
     today: date,
 ) -> LearningPlanResponse:
-    """New end date or study days: the unfinished lessons are spread again
-    over what that leaves, and the new spread becomes the plan's own load."""
+    """A new name, end date or study days. New dates or days spread the
+    unfinished lessons again over what that leaves, and the new spread becomes
+    the plan's own load."""
     plan = _owned_active(db, plan_id, user_id)
+    if "name" in request.model_fields_set:
+        plan.name = request.name
+    if request.end_date is None and request.weekdays is None:
+        db.commit()
+        return _response(db, plan, today)
     end = request.end_date or plan.end_date
     mask = weekdays_mask(request.weekdays) if request.weekdays is not None else plan.weekdays
     if end < max(today, plan.start_date):
@@ -472,8 +536,12 @@ def _response(
                 Document.title,
                 Document.sub_chapter_id,
                 SubChapter.title.label("sub_title"),
+                Book.id.label("book_id"),
+                Book.title.label("book_title"),
             )
             .outerjoin(SubChapter, SubChapter.id == Document.sub_chapter_id)
+            .outerjoin(Chapter, Chapter.id == SubChapter.chapter_id)
+            .outerjoin(Book, Book.id == Chapter.book_id)
             .where(Document.id.in_([lesson.document_id for lesson in lessons]))
         ).all()
     }
@@ -481,6 +549,8 @@ def _response(
         _Lesson(
             document_id=lesson.document_id,
             title=details[lesson.document_id].title,
+            book_id=details[lesson.document_id].book_id,
+            book_title=details[lesson.document_id].book_title,
             sub_chapter_id=details[lesson.document_id].sub_chapter_id,
             sub_chapter_title=details[lesson.document_id].sub_title,
             minutes=lesson.estimated_minutes,
@@ -489,11 +559,11 @@ def _response(
     ]
     active = plan.status == PlanStatus.ACTIVE
     schedule_status, suggested_end = _status(plan, lessons, today) if active else (None, None)
-    book_title = db.scalar(select(Book.title).where(Book.id == plan.book_id)) or ""
     return LearningPlanResponse(
         id=plan.id,
-        book_id=plan.book_id,
-        book_title=book_title,
+        name=plan.name,
+        books=_books(db, [plan])[plan.id],
+        book_order=BookOrder(plan.book_order),
         sub_chapter_ids=[uuid.UUID(value) for value in plan.sub_chapter_ids],
         start_date=plan.start_date,
         end_date=plan.end_date,

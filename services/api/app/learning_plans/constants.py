@@ -14,6 +14,15 @@ class DoneSource(StrEnum):
     PASSED = "passed"
 
 
+class BookOrder(StrEnum):
+    """How a plan with several books orders them across its days."""
+
+    # Mixed so every book advances at the same pace and they finish together.
+    PARALLEL = "parallel"
+    # The first book chosen, then the next.
+    SEQUENTIAL = "sequential"
+
+
 class ScheduleStatus(StrEnum):
     """How an active plan is going, most urgent first."""
 
@@ -28,8 +37,10 @@ class ScheduleStatus(StrEnum):
     ON_TRACK = "on_track"
 
 
-# A plan spans at most a year.
+# A plan spans at most a year, over at most this many books.
 MAX_PLAN_DAYS = 366
+MAX_PLAN_BOOKS = 10
+MAX_PLAN_NAME_LENGTH = 80
 
 # Reading speed for the time estimate, and what each published question adds.
 WORDS_PER_MINUTE = 200

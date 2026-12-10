@@ -1852,7 +1852,8 @@ test("a lesson in the active plan can be marked studied at its end", async () =>
     today: "2026-10-12",
     plan: {
       id: "p1",
-      book_title: "Psychology",
+      name: null,
+      books: [{ id: "b1", title: "Psychology" }],
       today: "2026-10-12",
       done_count: 0,
       days: [
@@ -1863,6 +1864,8 @@ test("a lesson in the active plan can be marked studied at its end", async () =>
             {
               document_id: "d1",
               title: "Intro to Systems",
+              book_id: "b1",
+              book_title: "Psychology",
               sub_chapter_id: null,
               sub_chapter_title: null,
               estimated_minutes: 20,

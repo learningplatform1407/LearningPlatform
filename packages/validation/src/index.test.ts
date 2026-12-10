@@ -1011,8 +1011,9 @@ describe("feedPostUpdateRequestSchema", () => {
 
 describe("learningPlanRequestSchema", () => {
   const valid = {
-    book_id: "b1",
-    sub_chapter_ids: ["s1"],
+    book_ids: ["b1", "b2"],
+    book_order: "parallel",
+    sub_chapter_ids: ["s1", "s2"],
     start_date: "2026-10-12",
     end_date: "2026-10-23",
     weekdays: [0, 1, 2, 3, 4],
@@ -1029,5 +1030,12 @@ describe("learningPlanRequestSchema", () => {
     );
     expect(learningPlanRequestSchema.safeParse({ ...valid, weekdays: [] }).success).toBe(false);
     expect(learningPlanRequestSchema.safeParse({ ...valid, weekdays: [7] }).success).toBe(false);
+  });
+
+  test("needs a book, and an order that's parallel or sequential", () => {
+    expect(learningPlanRequestSchema.safeParse({ ...valid, book_ids: [] }).success).toBe(false);
+    expect(learningPlanRequestSchema.safeParse({ ...valid, book_order: "random" }).success).toBe(
+      false,
+    );
   });
 });

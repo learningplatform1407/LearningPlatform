@@ -471,7 +471,8 @@ test("today's plan lists the day's lessons, each with a tick", async () => {
     today: TODAY,
     plan: {
       id: "p1",
-      book_title: "Psychology",
+      name: null,
+      books: [{ id: "b1", title: "Psychology" }],
       today: TODAY,
       weekdays: [0, 1, 2, 3, 4],
       done_count: 0,
@@ -483,6 +484,8 @@ test("today's plan lists the day's lessons, each with a tick", async () => {
             {
               document_id: "d1",
               title: "Memory",
+              book_id: "b1",
+              book_title: "Psychology",
               sub_chapter_id: "s1",
               sub_chapter_title: "Cognition",
               estimated_minutes: 25,
