@@ -110,6 +110,9 @@ export function pageImageWidth(
   zoom: number,
   pixelRatio: number,
 ): PageImageWidth {
+  // A worklet: the canvas reader works out which rung it wants on the UI
+  // thread, as the pinch moves, and reports only the changes.
+  "worklet";
   const needed = Math.max(0, pageWidth) * clampZoom(zoom) * Math.max(1, pixelRatio);
   const widest = PAGE_IMAGE_WIDTHS[PAGE_IMAGE_WIDTHS.length - 1]!;
   return PAGE_IMAGE_WIDTHS.find((step) => step >= needed) ?? widest;
