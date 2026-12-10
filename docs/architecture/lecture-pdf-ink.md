@@ -278,10 +278,20 @@ platforms would stop agreeing on where a margin note sits.
 
 #### 6.2.2 Pinch to zoom
 
-One `react-native-gesture-handler` pinch over the whole column
-(`apps/mobile/src/lib/pdf-lesson-view.tsx`, geometry in `pdf-zoom.ts`), under
-the `GestureHandlerRootView` that `app/_layout.tsx` mounts — without which a
-`GestureDetector` throws rather than quietly doing nothing.
+Every visible page is drawn into one Skia canvas and moved by one transform
+— `{ scale, tx, ty }` in three Reanimated shared values
+(`apps/mobile/src/lib/pdf-reader.tsx`, geometry in `pdf-reader-geometry.ts`),
+under the `GestureHandlerRootView` that `app/_layout.tsx` mounts, without
+which a `GestureDetector` throws rather than quietly doing nothing. **Zoom is
+not a layout**: a pinch changes three numbers on the UI thread and Skia
+redraws, so nothing is measured again and no page is re-rasterised. See the
+canvas doc §3.2 for why it stopped being one, and what that cost.
+
+The ink that follows is unchanged by any of it: a stroke is still points as
+fractions of the page, and a width as a fraction of the page's width.
+
+What follows describes the reader this replaced, kept because the reasoning
+still holds and because it is one constant away (`CANVAS_READER`):
 
 - **The library owns the touch maths.** It reports the scale and the focal
   point. Nothing in the app counts touches or measures the distance between
@@ -387,8 +397,15 @@ to hit this, and the symptom is a blank page with no error.
 as one column), but undo is one stack for the whole lesson, and each entry records the page it
 belongs to and that page's previous `{ strokes, highlights }`. Undoing writes that snapshot back to
 _that_ page. An undo that only remembered the strokes would put them on whichever page is in view.
-On mobile, one `DrawingCanvas` is still reused across pages, and its `pageKey` prop guards the same
-mistake by discarding its history on a page turn.
+On mobile the notebook's `DrawingCanvas` is still reused across pages, and its `pageKey` prop guards
+the same mistake by discarding its history on a page turn.
+
+**Neither mobile reader has undo on a PDF page, and neither ever did.** `DrawingCanvas` keeps an
+undo stack, but its toolbar — the only way to reach it — is hidden whenever a parent owns the tools
+(`controlled`, which the lesson's tool notch always makes true). So the canvas reader, which writes
+a finished stroke straight into the page's cached ink, loses nothing here. It is still a gap worth
+closing: the notch has room for it, and a lesson's ink is one `PUT` per page, so one step back is
+one snapshot.
 
 ## 7. Status and `error_message`
 
@@ -405,11 +422,13 @@ Both ends of that have to be read, or the failure is silent at both:
 
 ## 8. Mobile runs on a dev client
 
-The reader itself no longer brings a native module of its own: `react-native-pdf` and
-`react-native-blob-util` are **removed**, and what draws a page now — `expo-image`,
-`react-native-svg`, `react-native-gesture-handler` and `react-native-reanimated` — was already
-installed and already built into the dev client. Nothing here needs an Expo config plugin; standard
-autolinking picks it all up during prebuild.
+`react-native-pdf` and `react-native-blob-util` are **removed**. What draws a page now is
+`@shopify/react-native-skia`, `react-native-gesture-handler` and `react-native-reanimated`; of
+those, only Skia was added, at 2.14.0 — the version Expo pins for SDK 58, and one that happens to
+be in Expo Go, though this app runs its own dev client. Nothing here needs an Expo config plugin,
+and because `android/` and `ios/` already existed, **autolinking picked Skia up without a
+`prebuild`** — so none of §8.1's settings had to be re-pinned for it. A rebuild was still needed,
+since a dev client only contains the native modules that were in `package.json` when it was built.
 
 The app is still developed and shipped as a custom dev client for its other native modules:
 

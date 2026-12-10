@@ -5,11 +5,14 @@ Native views positioned on top of it — with the shape every serious
 reader-and-annotate app uses: **page and ink in one coordinate space, under
 one transform.**
 
-**Status: phases 0–3 are built** (§4). `react-native-pdf` is gone from the
-app; a page is an image rendered by the API and composited with the ink and
-highlight layers, and zoom is one `react-native-gesture-handler` pinch over
-the column. Phases 4 (stylus) and 5 (tiling) are not built, and §3.2 records
-where the implementation deliberately diverged from this plan.
+**Status: built, and the title is now literal.** `react-native-pdf` is gone;
+a page is an image rendered by the API, every visible page is drawn into one
+Skia canvas, and zoom and pan are one transform on the UI thread. It reads,
+zooms, draws, erases and marks words, and it is what the lesson screen
+mounts. The reader it replaced is still in the tree, one constant away
+(`CANVAS_READER` in `learn/[id].tsx`), until this has been through a few
+lessons on a device. Phase 4 (stylus) and phase 5 (tiling) are not built,
+and §3.2 records why the design moved from a layout to a canvas.
 
 Read [`lecture-pdf-ink.md`](./lecture-pdf-ink.md) first. Everything about
 _what_ is stored stays true; this changed only how mobile draws it.
@@ -141,37 +144,74 @@ That is **less** than the old reader, which downloaded the whole file (tens
 of MB for a textbook) before it could draw page 1, and it arrives page by
 page instead of all at once.
 
-### 3.2 Page and ink in one layout — not one Skia canvas
+### 3.2 Page and ink in one Skia canvas
 
-The plan called for `@shopify/react-native-skia`, one `<Canvas>` per page
-drawing the page image, the highlights and the ink together. **It was not
-installed, and the reader does not use it.**
+Every visible page is drawn into **one** `@shopify/react-native-skia`
+`<Canvas>` and moved by **one** transform: `{ scale, tx, ty }`, three
+Reanimated shared values, with all the arithmetic in
+`apps/mobile/src/lib/pdf-reader-geometry.ts`.
 
-What replaced it is the property Skia was wanted for, reached without a new
-native dependency: the page image and the overlays are **laid out at the same
-size, in the same box**, and that size is what zoom changes. Not a transform
-over a fixed layout — the layout itself. So:
+**Why this replaced a layout.** The first reader made zoom a _layout_ — the
+page image and the overlays were laid out at the same size, and a pinch
+changed that size. It worked, and two measurements on a Galaxy Z Fold4 said
+it could not get further than working:
 
-- the page image fills the box, and asks the API for a rung of the ladder
-  that matches it (§3.1), which is the re-rasterisation §2 point 3 is about;
-- the highlights are views positioned by the page-unit rectangles already
-  stored, against that same box;
-- the ink is `react-native-svg` (installed, already used by the notebook),
-  re-stroked at the box's size, so it is vector at every zoom.
+- **Ink stopped being painted.** `react-native-svg` leaves a resized
+  surface blank until something else invalidates it, and remounting it on
+  every size change did not help either — a _fresh_ surface is blank just as
+  often. On a zoom out to fit-width a page kept logging
+  `[pdf-ink] page 3: 37 strokes, ink=true` while showing none of them: the
+  strokes were in memory the whole time. Scrolling past inked pages also
+  halved the frame rate, 120fps to 60, with nothing animating.
+- **A zoomed page cost a bitmap.** About 21MB decoded at the top rung,
+  three mounted, re-rasterised on every zoom commit and recomposited every
+  frame: 13fps scrolling a zoomed, annotated page.
 
-The one place a transform still appears is _during_ a pinch, over the whole
-column, as the preview that answers the fingers. It is anchored at the
-midpoint between them — `transformOrigin`, in the pages' own content
-coordinates — so the page grows around what is being read rather than out of
-the column's corner, which is what the first version did and what made
-zooming feel like it dragged the page away. The same anchor then places the
-scrolls when the zoom commits, so nothing moves at the handover, and it
-returns to 1 in the same render that commits the new zoom to the layout, so
-that costs one frame. Skia would buy a single draw call per page instead of a handful of
-views, which is a performance argument we have no measurement to support —
-and it would cost a `prebuild` and a dev-client rebuild, which on this
-project also means re-pinning four native settings (ink doc §8). If a page
-ever draws too slowly, this is where to look first.
+What the canvas gives by construction:
+
+|                  | layout model                       | canvas model                        |
+| ---------------- | ---------------------------------- | ----------------------------------- |
+| a pinch          | re-lays out every page, re-fetches | three numbers on the UI thread      |
+| ink at 3x        | a surface rasterised at one size   | a path stroked at the current scale |
+| memory           | 3 x ~21MB held while mounted       | encoded JPEGs; Skia caps textures   |
+| React, per frame | the whole column                   | nothing                             |
+
+**It is not a transform over a view tree**, and that distinction is the
+design. Anything inside a scaled React Native view tree is a rasterised
+layer being magnified, which is why ink in the layout model had to be
+re-rendered at every commit — and why it blinked. Inside the canvas the
+matrix is part of the draw, so a path is re-stroked at the final resolution
+on every frame. That is also what makes the live stroke and a stored one the
+same arithmetic (`pdf-ink-path.ts`), so a stroke does not move when it is
+saved.
+
+Draw order per page: the writing margins (tinted only while a tool is in
+hand), the page, its image, the stored highlights, the mark being dragged,
+the stored ink — and above every page, the stroke under the finger. Each
+page clips its own contents, margins included, so ink cannot run into the
+gap below it. Page chrome does **not** scale with the page: the 4pt corner
+radius is divided by the live scale, so it stays 4pt on the glass.
+
+React is told only what it needs to fetch: a `useAnimatedReaction` reports
+the visible page range and which rung of the width ladder is wanted, both
+quantised, so it fires a handful of times a gesture rather than once a
+frame.
+
+**Accessibility** cannot come from a canvas, so it is a sibling: one
+labelled, absolutely positioned node per visible page, inside a view
+carrying the same transform. It costs nothing per frame and stays where the
+page is. Without it, collapsing the pages into a canvas would have lost both
+the labels and the focus targets the page cards used to be.
+
+**What it cost.** A native dependency. `@shopify/react-native-skia` 2.14.0
+is the version Expo pins for SDK 58, and it is autolinked alongside
+gesture-handler, svg and reanimated — so **no `prebuild` was needed**, and
+the four native settings of ink doc §8 survived. Its Jest story is the real
+price: the package ships no mock, the shipped Reanimated mock pulls in
+native initializers, and Reanimated's own Jest resolver replaces the one
+jest-expo depends on. So the reader's test mocks eight Reanimated symbols by
+hand, in that file only, and the geometry, the image cache, the ink paths
+and the eraser are tested directly as pure modules instead.
 
 ### 3.3 One gesture surface
 
@@ -250,7 +290,16 @@ offered a gesture.
   vertical `ScrollView` — the structural change this plan expected to need,
   and did not.
 
-#### 3.3.1 Reanimated is a dead end here, and not for the obvious reason
+#### 3.3.1 Reanimated's _styles_ are a dead end — its shared values are not
+
+What follows was written about the layout model, and it still holds for any
+RN view whose **style** is driven by Reanimated. It does not apply to the
+canvas: Skia reads a shared value inside its own render loop, with no React
+commit to be stale against, which is exactly why the transform now lives
+there. The distinction is worth keeping, because the two look alike from the
+outside.
+
+#### The original finding
 
 The live phase of a pinch is React state (`live`), committed to the layout
 (`zoom`) when the fingers lift. Moving it to a Reanimated shared value is the
@@ -353,20 +402,21 @@ text view and against another screen, rather than guessing again.
 
 Each leaves the app working and is reviewable alone.
 
-| Phase | What                                                                                                                                                                        | State                                                                            |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| **0** | Stop the crashing on what existed: window pages by **index** (current ± N) rather than by pixel span, so a zoom or a margins change cannot re-window several pages at once. | **Done, and not enough** — the pdfium race survived it (§1), which forced 1–3.   |
-| **1** | The page-image endpoint and its cache, with tests. Measure bytes per page per width.                                                                                        | **Done** (§3.1), with the measurements.                                          |
-| **2** | A page is an image plus the highlight and ink layers, in one box, inside today's `ScrollView`. Parity: a mark made before the change sits where it sat.                     | **Done** (§3.2), without Skia and without a flag — the old reader was the crash. |
-| **3** | One gesture surface: focal-point pinch, pan, page-index windowing. `react-native-pdf` and `pdf-lesson-view.web.tsx` deleted.                                                | **Done** (§3.3), except the margins toggle (§3.5).                               |
-| **4** | Stylus draws, finger pans. Retire "put the tool down to scroll" on mobile.                                                                                                  | Not built. Nothing blocks it now; it needs an iPad and a pencil to call it done. |
-| **5** | Tiling, **only if measured as needed**: whole-page images at 3× may be perfectly affordable, and tiles are a lot of machinery to add on a guess.                            | Not built, and §3.1's numbers say it is not needed yet.                          |
+| Phase  | What                                                                                                                                                                                                | State                                                                                                                    |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **0**  | Stop the crashing on what existed: window pages by **index** (current ± N) rather than by pixel span, so a zoom or a margins change cannot re-window several pages at once.                         | **Done, and not enough** — the pdfium race survived it (§1), which forced 1–3.                                           |
+| **1**  | The page-image endpoint and its cache, with tests. Measure bytes per page per width.                                                                                                                | **Done** (§3.1), with the measurements.                                                                                  |
+| **2**  | A page is an image plus the highlight and ink layers, in one box, inside today's `ScrollView`. Parity: a mark made before the change sits where it sat.                                             | **Done**, then **superseded** by phase 3b: the layout model shipped, and its two measured limits are what §3.2 is about. |
+| **3**  | One gesture surface: focal-point pinch, pan, page-index windowing. `react-native-pdf` and `pdf-lesson-view.web.tsx` deleted.                                                                        | **Done** (§3.3), except the margins toggle (§3.5).                                                                       |
+| **3b** | One Skia canvas, one transform on the UI thread. Pen, eraser and word marking on it; the accessibility nodes beside it. The scrolling reader kept behind `CANVAS_READER` until it has been read on. | **Done** (§3.2), and it is the default.                                                                                  |
+| **4**  | Stylus draws, finger pans. Retire "put the tool down to scroll" on mobile.                                                                                                                          | Not built. Nothing blocks it now; it needs an iPad and a pencil to call it done.                                         |
+| **5**  | Tiling, **only if measured as needed**: whole-page images at 3× may be perfectly affordable, and tiles are a lot of machinery to add on a guess.                                                    | Not built, and §3.1's numbers say it is not needed yet.                                                                  |
 
 ## 5. Risks, and what came of them
 
 | Risk                                             | Where it landed                                                                                                                                                                                                                                                      |
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Skia is a new native dependency                  | Avoided: it was not needed (§3.2), so no `prebuild` and no dev-client rebuild. The reader's own native dependencies are now gesture-handler, reanimated and expo-image, all of which were already installed and built into the dev client.                           |
+| Skia is a new native dependency                  | **Taken, and cheaper than feared.** It earned its place (§3.2); 2.14.0 is what Expo pins for SDK 58, and autolinking picked it up with **no `prebuild`**, so the four native settings of ink doc §8 survived. The price was its Jest story, not its build.           |
 | Bandwidth and storage for page images            | Measured (§3.1): 324KB for a typical page at the usual rung, fetched per page instead of a whole file up front. Nothing is stored server-side; the ladder keeps the client's cache and the render cache small.                                                       |
 | Memory on a zoomed page                          | New, and handled three ways (§3.6): the window narrows as the zoom grows (`pdf-zoom.ts::windowPages`), only the page being read takes the zoomed rung, and the ladder tops out at 1920px so no single decoded page is unbounded.                                     |
 | How heavy a mounted page is on Android           | Measured by feel on a Fold4 against an iPhone 16, and addressed by mounting less of one (§3.6): no card, label or layers for a page nobody is near, no drawing surface for a page with nothing on it, and no page re-rendered by a pinch.                            |
