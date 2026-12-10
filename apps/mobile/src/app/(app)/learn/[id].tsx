@@ -54,7 +54,7 @@ import {
 } from "@/lib/notebook-entry-editor";
 import { Overlay } from "@/lib/overlay";
 import { PdfLessonView } from "@/lib/pdf-lesson-view";
-import { PdfReader } from "@/lib/pdf-reader";
+import { PdfReader, type PdfReaderHandle } from "@/lib/pdf-reader";
 import { QuestionBankList, type SeeInLesson } from "@/lib/question-bank-list";
 import { supabase } from "@/lib/supabase";
 import { useTabSwipe } from "@/lib/use-tab-swipe";
@@ -71,6 +71,7 @@ import {
   NoteIcon,
   PenIcon,
   SparkleIcon,
+  UndoIcon,
 } from "@/lib/ui/icons";
 import { NotchTabs } from "@/lib/ui/notch-tabs";
 import { Dot, SegmentedSwitch } from "@/lib/ui/primitives";
@@ -382,6 +383,9 @@ function ToolNotch({
   onExplain,
   textScaleAvailable,
   onTextScale,
+  undoAvailable,
+  canUndo,
+  onUndo,
 }: {
   activeTool: ActiveTool;
   onToolChange: (tool: ActiveTool) => void;
@@ -399,6 +403,11 @@ function ToolNotch({
    * offered and inert -- design.md §6 scopes it to those two. */
   textScaleAvailable: boolean;
   onTextScale: () => void;
+  /** Undo belongs to the lecture reader, which is the PDF view -- the text
+   * view's own annotations have no undo on mobile yet. */
+  undoAvailable: boolean;
+  canUndo: boolean;
+  onUndo: () => void;
 }) {
   const { t } = useI18n();
   const styles = useStyles();
@@ -560,6 +569,23 @@ function ToolNotch({
                 color={activeTool?.type === "eraser" ? colors.background : colors.foreground}
               />
             </Pressable>
+            {/* After the eraser, as on the web's notch. Disabled rather
+                than hidden when there is nothing to step back from: a
+                control that comes and goes is harder to find again than one
+                that greys out. */}
+            {undoAvailable && (
+              <Pressable
+                onPress={onUndo}
+                disabled={!canUndo}
+                accessibilityRole="button"
+                accessibilityLabel={t("lesson.tools.undo")}
+                accessibilityState={{ disabled: !canUndo }}
+                style={[styles.tool, !canUndo && styles.toolDisabled]}
+                hitSlop={4}
+              >
+                <UndoIcon color={canUndo ? colors.foreground : colors.mutedForeground} />
+              </Pressable>
+            )}
           </>
         )}
         {textScaleAvailable && (
@@ -1891,6 +1917,11 @@ export default function LectureScreen() {
   // than growing with the document -- and while it is up, the lesson's own
   // scroll stands down, since everything on screen fits.
   const [readerTop, setReaderTop] = useState<number | null>(null);
+  // Undo lives in the tool notch, which is outside the reader, so the
+  // reader reports whether it has anything to step back from and is asked
+  // to do it through a handle -- the same shape as the web's.
+  const readerRef = useRef<PdfReaderHandle>(null);
+  const [readerCanUndo, setReaderCanUndo] = useState(false);
   const pendingSourceBlock = useRef<number | null>(null);
   const { height: windowHeight } = useWindowDimensions();
   const [titleHidden, setTitleHidden] = useState(false);
@@ -1933,6 +1964,10 @@ export default function LectureScreen() {
   const readyLecturePdf = data?.lecture_pdf?.status === "ready" ? data.lecture_pdf : null;
   const canvasReader =
     CANVAS_READER && activeTab === "lesson" && lessonViewMode === "pdf" && readyLecturePdf !== null;
+  // Derived rather than reset: the stack lives in the reader, so "there is
+  // something to undo" cannot outlive the reader that holds it, and there
+  // is no stale `true` to remember to clear on the way out.
+  const canUndo = canvasReader && readerCanUndo;
   const readerHeight =
     readerTop === null ? 0 : Math.max(MIN_READER_HEIGHT, windowHeight - readerTop - spacing.md);
 
@@ -2268,6 +2303,8 @@ export default function LectureScreen() {
           {canvasReader && readyLecturePdf && (
             <View onLayout={(event) => setReaderTop(event.nativeEvent.layout.y)}>
               <PdfReader
+                ref={readerRef}
+                onUndoChange={setReaderCanUndo}
                 documentId={id}
                 pageCount={readyLecturePdf.page_count}
                 height={readerHeight}
@@ -2436,6 +2473,9 @@ export default function LectureScreen() {
               (current) => TEXT_SCALES[(TEXT_SCALES.indexOf(current) + 1) % TEXT_SCALES.length]!,
             )
           }
+          undoAvailable={canvasReader}
+          canUndo={canUndo}
+          onUndo={() => readerRef.current?.undo()}
         />
 
         <Pressable

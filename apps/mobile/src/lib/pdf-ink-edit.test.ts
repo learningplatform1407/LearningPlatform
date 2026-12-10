@@ -1,6 +1,12 @@
 import type { Stroke } from "@lp/contracts";
 
-import { ERASER_RADIUS, eraseStrokesAtPoint } from "./pdf-ink-edit";
+import {
+  ERASER_RADIUS,
+  eraseStrokesAtPoint,
+  pushUndo,
+  UNDO_LIMIT,
+  type UndoStep,
+} from "./pdf-ink-edit";
 
 const line = (points: [number, number][]): Stroke => ({
   color: "#1D1F23",
@@ -95,5 +101,34 @@ describe("eraseStrokesAtPoint", () => {
     expect(just(0.99)).toEqual([]);
     // Outside: untouched.
     expect(just(1.01)).toEqual(strokes);
+  });
+});
+
+describe("pushUndo", () => {
+  const step = (page: number): UndoStep => ({
+    page,
+    before: { strokes: [], highlights: [] },
+  });
+
+  test("the newest step is the one that comes off next", () => {
+    const stack = pushUndo(pushUndo([], step(1)), step(2));
+    expect(stack.map((s) => s.page)).toEqual([1, 2]);
+  });
+
+  test("it stops growing at the limit, dropping the oldest", () => {
+    let stack: UndoStep[] = [];
+    for (let page = 1; page <= UNDO_LIMIT + 10; page += 1) stack = pushUndo(stack, step(page));
+
+    expect(stack).toHaveLength(UNDO_LIMIT);
+    // The last UNDO_LIMIT steps, in order, with the first ten gone.
+    expect(stack[0]!.page).toBe(11);
+    expect(stack[stack.length - 1]!.page).toBe(UNDO_LIMIT + 10);
+  });
+
+  test("the stack handed in is not changed", () => {
+    // A render that has already read it must not see it grow underneath.
+    const before: UndoStep[] = [step(1)];
+    pushUndo(before, step(2));
+    expect(before).toHaveLength(1);
   });
 });

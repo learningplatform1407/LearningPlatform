@@ -3,7 +3,15 @@ import type { LessonPageInk, PageHighlight, PageWord, Stroke, StrokePoint } from
 import { clearHighlightRects, highlightIndex, PEN_SIZE_SCALE } from "@lp/ui";
 import { Canvas, Group, Image as SkiaImage, Path, RoundedRect } from "@shopify/react-native-skia";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { Alert, PixelRatio, type LayoutChangeEvent, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -18,7 +26,14 @@ import Animated, {
 
 import { getApiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
-import { ERASER_RADIUS, eraseStrokesAtPoint, STROKE_WIDTH, type PdfTool } from "@/lib/pdf-ink-edit";
+import {
+  ERASER_RADIUS,
+  eraseStrokesAtPoint,
+  pushUndo,
+  STROKE_WIDTH,
+  type PdfTool,
+  type UndoStep,
+} from "@/lib/pdf-ink-edit";
 import { inkPathData, inkStrokeWidth } from "@/lib/pdf-ink-path";
 import {
   hitsHighlight,
@@ -70,6 +85,14 @@ export interface PdfReaderProps {
   tool: PdfTool;
   /** A mark was made and could not be saved. */
   onSaveError?: () => void;
+  /** Whether there is a change to step back from, as that changes. */
+  onUndoChange?: (canUndo: boolean) => void;
+  ref?: Ref<PdfReaderHandle>;
+}
+
+export interface PdfReaderHandle {
+  /** Reverts the last change to any page; false when there is none. */
+  undo: () => boolean;
 }
 
 /** A4 until the first page's image says otherwise. */
@@ -90,7 +113,15 @@ interface ReaderView {
   rung: PageImageWidth;
 }
 
-export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: PdfReaderProps) {
+export function PdfReader({
+  documentId,
+  pageCount,
+  height,
+  tool,
+  onSaveError,
+  onUndoChange,
+  ref,
+}: PdfReaderProps) {
   const { t } = useI18n();
   const styles = useStyles();
   const colors = useThemeColors();
@@ -317,19 +348,66 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
   const saveInk = save.mutate;
   const inkKey = useCallback((page: number) => ["page-ink", documentId, page], [documentId]);
 
+  /** A page's ink as it stands, which an edit is worked out from. */
+  const read = useCallback(
+    (page: number): LessonPageInk =>
+      queryClient.getQueryData<LessonPageInk>(inkKey(page)) ?? { strokes: [], highlights: [] },
+    [inkKey, queryClient],
+  );
+
+  /** Shown at once, saved behind it. Every change to ink goes through here. */
+  const write = useCallback(
+    (page: number, ink: LessonPageInk) => {
+      queryClient.setQueryData(inkKey(page), ink);
+      saveInk({ page, ink });
+    },
+    [inkKey, queryClient, saveInk],
+  );
+
+  // One stack for the reader, each step naming its page -- the web's design
+  // (ink doc §6.4). A stack per page would undo the wrong page's last
+  // change as soon as somebody had scrolled.
+  const undoStack = useRef<UndoStep[]>([]);
+
+  /** Every change to a page goes through here, which is what makes it
+   * undoable without each kind of edit knowing how to reverse itself. */
+  const edit = useCallback(
+    (page: number, before: LessonPageInk, after: LessonPageInk) => {
+      undoStack.current = pushUndo(undoStack.current, { page, before });
+      onUndoChange?.(true);
+      write(page, after);
+    },
+    [onUndoChange, write],
+  );
+
+  const undo = useCallback(() => {
+    const last = undoStack.current.pop();
+    onUndoChange?.(undoStack.current.length > 0);
+    if (!last) return false;
+    write(last.page, last.before);
+    return true;
+  }, [onUndoChange, write]);
+
+  useImperativeHandle(ref, () => ({ undo }), [undo]);
+
+  // Leaving the reader -- a tab switch, the text view, the screen itself --
+  // takes the stack with it, so the notch must stop offering a step back
+  // into a reader that is no longer there.
+  useEffect(() => () => onUndoChange?.(false), [onUndoChange]);
+
   // A finished stroke. The cache is written before the live stroke is let
   // go, in the same tick, so the drawn line and the stored one swap over
   // inside one commit rather than blinking between them.
   const addStroke = useCallback(
     (page: number, points: StrokePoint[], color: string, width: number) => {
       if (page < 0 || points.length < 2) return;
-      const key = inkKey(page + 1);
-      const ink = queryClient.getQueryData<LessonPageInk>(key) ?? { strokes: [], highlights: [] };
-      const next = { ...ink, strokes: [...ink.strokes, { color, width, points }] };
-      queryClient.setQueryData(key, next);
-      saveInk({ page: page + 1, ink: next });
+      const before = read(page + 1);
+      edit(page + 1, before, {
+        ...before,
+        strokes: [...before.strokes, { color, width, points }],
+      });
     },
-    [inkKey, queryClient, saveInk],
+    [edit, read],
   );
 
   // Erasing shows its work as the finger moves and saves once, when it
@@ -352,14 +430,27 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
     [erased, inkKey, queryClient],
   );
 
+  /** The page's ink when the eraser landed: one step back per gesture,
+   * not per point rubbed out. */
+  const eraseFrom = useRef<LessonPageInk | null>(null);
+
+  const startErase = useCallback(
+    (page: number, x: number, y: number) => {
+      eraseFrom.current = read(page + 1);
+      eraseAt(page, x, y);
+    },
+    [eraseAt, read],
+  );
+
   const commitErase = useCallback(
     (page: number) => {
-      if (page < 0 || !erased.get()) return;
+      const before = eraseFrom.current;
+      eraseFrom.current = null;
+      if (page < 0 || !erased.get() || !before) return;
       erased.set(false);
-      const ink = queryClient.getQueryData<LessonPageInk>(inkKey(page + 1));
-      if (ink) saveInk({ page: page + 1, ink });
+      edit(page + 1, before, read(page + 1));
     },
-    [erased, inkKey, queryClient, saveInk],
+    [edit, erased, read],
   );
 
   const draw = Gesture.Pan()
@@ -370,6 +461,10 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
     // A pen starts marking the instant it touches down, not after it has
     // moved far enough to prove it is not a scroll.
     .minDistance(0)
+    // The eraser's snapshot lives in a ref: it is taken when the finger
+    // lands and read when it lifts, across the re-renders the preview
+    // causes in between.
+    // eslint-disable-next-line react-hooks/refs
     .onStart((event) => {
       const at = pointToPage(
         event.x,
@@ -380,7 +475,7 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
       strokePage.set(at.page);
       if (tool?.type === "eraser") {
         erased.set(false);
-        runOnJS(eraseAt)(at.page, at.u, at.v);
+        runOnJS(startErase)(at.page, at.u, at.v);
         return;
       }
       strokePoints.set([{ x: at.u, y: at.v }]);
@@ -407,6 +502,10 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
         return points;
       });
     })
+    // The eraser's snapshot lives in a ref: it is taken when the finger
+    // lands and read when it lifts, across the re-renders the preview
+    // causes in between.
+    // eslint-disable-next-line react-hooks/refs
     .onEnd(() => {
       const page = strokePage.get();
       if (tool?.type === "eraser") {
@@ -496,23 +595,17 @@ export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: 
       const held = marked.current;
       if (!held || tool?.type !== "highlight") return;
       const rects = rectsForWords(runOf(held.letters, held.from, held.to));
-      const key = inkKey(held.page + 1);
-      const stored = queryClient.getQueryData<LessonPageInk>(key) ?? {
-        strokes: [],
-        highlights: [],
-      };
+      const before = read(held.page + 1);
       // Cut out of the marks already there before adding this one: the
       // fills are translucent, so two left on top of each other mix into a
       // colour that is in no swatch instead of replacing one another.
-      const next = {
-        ...stored,
+      edit(held.page + 1, before, {
+        ...before,
         highlights: [
-          ...clearHighlightRects(stored.highlights, rects),
+          ...clearHighlightRects(before.highlights, rects),
           { color: tool.color, rects },
         ],
-      };
-      queryClient.setQueryData(key, next);
-      saveInk({ page: held.page + 1, ink: next });
+      });
     })
     // The selection lives in a ref because a drag re-renders this
     // component -- each word covered is a new preview -- and the gesture

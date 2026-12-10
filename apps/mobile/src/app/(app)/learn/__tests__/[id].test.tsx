@@ -98,22 +98,41 @@ jest.mock("@/lib/pdf-lesson-view", () => {
 // and the real one pulls in Reanimated, whose native module is not here.
 // Nothing in this file renders it: the screen's job is to hand it a
 // document and a height, and pdf-reader.test.tsx tests what it draws.
+const mockReaderUndo = jest.fn(() => true);
+
 jest.mock("@/lib/pdf-reader", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Text } = require("react-native");
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { Pressable, Text } = require("react-native");
+  const { useEffect, useImperativeHandle } = require("react");
+  /* eslint-enable @typescript-eslint/no-require-imports */
   return {
     PdfReader: ({
       documentId,
       tool,
+      onUndoChange,
+      ref,
     }: {
       documentId: string;
       tool: { type: string; color?: string } | null;
-    }) => (
-      <>
-        <Text testID="pdf-reader">{documentId}</Text>
-        <Text testID="pdf-tool">{tool ? `${tool.type}:${tool.color ?? ""}` : "none"}</Text>
-      </>
-    ),
+      onUndoChange?: (canUndo: boolean) => void;
+      ref?: React.Ref<{ undo: () => boolean }>;
+    }) => {
+      useImperativeHandle(ref, () => ({ undo: mockReaderUndo }), []);
+      // The real reader reports that it has nothing to step back from when
+      // it goes away, since the stack goes with it. The stub has to honour
+      // that part of the contract or this screen's half cannot be tested;
+      // the reader's half is tested in pdf-reader.test.tsx.
+      useEffect(() => () => onUndoChange?.(false), [onUndoChange]);
+      return (
+        <>
+          <Text testID="pdf-reader">{documentId}</Text>
+          <Text testID="pdf-tool">{tool ? `${tool.type}:${tool.color ?? ""}` : "none"}</Text>
+          {/* Stands in for a mark being made, which is the only thing that
+              gives the notch something to step back from. */}
+          <Pressable testID="pdf-made-a-mark" onPress={() => onUndoChange?.(true)} />
+        </>
+      );
+    },
   };
 });
 
@@ -292,6 +311,67 @@ test("switching to PDF mode renders the lecture PDF and hides the text content",
   fireEvent.press(screen.getByText("Text"));
   expect(await screen.findByText("Hello world")).toBeTruthy();
   expect(screen.queryByTestId("pdf-reader")).toBeNull();
+});
+
+test("Undo is offered over a PDF page, greyed out until something is marked", async () => {
+  mockGetDocument.mockResolvedValue({
+    ...readyDocumentWithParagraph("Hello world"),
+    lecture_pdf: {
+      status: "ready",
+      error_message: null,
+      storage_path: "lectures/book.pdf",
+      page_count: 12,
+    },
+  });
+
+  renderScreen();
+  await screen.findByText("Hello world");
+
+  // The text view has no undo of its own on mobile, so the notch does not
+  // offer one there.
+  expect(screen.queryByLabelText("Undo")).toBeNull();
+
+  fireEvent.press(screen.getByText("PDF"));
+  const undo = await screen.findByLabelText("Undo");
+  expect(undo.props.accessibilityState.disabled).toBe(true);
+
+  // Pressing it with nothing to undo must not reach the reader.
+  fireEvent.press(undo);
+  expect(mockReaderUndo).not.toHaveBeenCalled();
+
+  fireEvent.press(screen.getByTestId("pdf-made-a-mark"));
+  const armed = screen.getByLabelText("Undo");
+  expect(armed.props.accessibilityState.disabled).toBe(false);
+
+  fireEvent.press(armed);
+  expect(mockReaderUndo).toHaveBeenCalledTimes(1);
+});
+
+test("leaving the PDF view takes its undo history with it", async () => {
+  mockGetDocument.mockResolvedValue({
+    ...readyDocumentWithParagraph("Hello world"),
+    lecture_pdf: {
+      status: "ready",
+      error_message: null,
+      storage_path: "lectures/book.pdf",
+      page_count: 12,
+    },
+  });
+
+  renderScreen();
+  await screen.findByText("Hello world");
+  fireEvent.press(screen.getByText("PDF"));
+  await screen.findByTestId("pdf-reader");
+  fireEvent.press(screen.getByTestId("pdf-made-a-mark"));
+  expect(screen.getByLabelText("Undo").props.accessibilityState.disabled).toBe(false);
+
+  // The stack lives in the reader, so it goes when the reader does -- and
+  // the notch must not go on offering a step back into one that is gone.
+  fireEvent.press(screen.getByText("Text"));
+  await screen.findByText("Hello world");
+  fireEvent.press(screen.getByText("PDF"));
+
+  expect((await screen.findByLabelText("Undo")).props.accessibilityState.disabled).toBe(true);
 });
 
 test.each(["failed", "processing"] as const)(

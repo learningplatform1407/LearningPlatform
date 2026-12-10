@@ -4,7 +4,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import type { PdfTool } from "./pdf-ink-edit";
 import { clearPageImages } from "./pdf-page-images";
-import { PdfReader } from "./pdf-reader";
+import { PdfReader, type PdfReaderHandle } from "./pdf-reader";
 import { inkStrokeWidth } from "./pdf-ink-path";
 import { documentLayout } from "./pdf-reader-geometry";
 
@@ -111,13 +111,17 @@ const layout = documentLayout(WIDTH, 1.414, 8);
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
 let queries = client();
 
-function reader(pageCount = 8, tool: PdfTool = null) {
+function reader(
+  pageCount = 8,
+  tool: PdfTool = null,
+  extra: Partial<React.ComponentProps<typeof PdfReader>> = {},
+) {
   return (
     // A GestureDetector outside a root view throws: nothing below one would
     // ever be offered a gesture. The app mounts it in src/app/_layout.tsx.
     <GestureHandlerRootView>
       <QueryClientProvider client={queries}>
-        <PdfReader documentId="d1" pageCount={pageCount} height={HEIGHT} tool={tool} />
+        <PdfReader documentId="d1" pageCount={pageCount} height={HEIGHT} tool={tool} {...extra} />
       </QueryClientProvider>
     </GestureHandlerRootView>
   );
@@ -271,4 +275,28 @@ test("the stroke being drawn exists only while a tool is in hand", async () => {
   expect(live.props.style).toBe("stroke");
   // Empty until the pen moves, and already the pen's own width.
   expect(live.props.strokeWidth).toBeCloseTo(inkStrokeWidth(0.006, layout), 5);
+});
+
+test("a fresh reader has nothing to step back from", async () => {
+  const onUndoChange = jest.fn();
+  const handle = { current: null as PdfReaderHandle | null };
+  render(reader(8, null, { onUndoChange, ref: handle }));
+  await layOut();
+
+  expect(handle.current?.undo()).toBe(false);
+  // Asked and answered: nothing to undo, so nothing was reported as
+  // undoable either.
+  expect(onUndoChange).not.toHaveBeenCalledWith(true);
+});
+
+test("a reader that goes away says so, because the stack goes with it", async () => {
+  const onUndoChange = jest.fn();
+  const view = render(reader(8, null, { onUndoChange }));
+  await layOut();
+
+  view.unmount();
+
+  // Otherwise the tool notch would go on offering a step back into a
+  // reader that is no longer there.
+  expect(onUndoChange).toHaveBeenLastCalledWith(false);
 });

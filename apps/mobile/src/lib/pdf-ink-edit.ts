@@ -1,4 +1,4 @@
-import type { Stroke, StrokePoint } from "@lp/contracts";
+import type { LessonPageInk, Stroke, StrokePoint } from "@lp/contracts";
 import type { PenSize } from "@lp/ui";
 
 /**
@@ -56,4 +56,32 @@ export function eraseStrokesAtPoint(
     if (run.length >= 2) result.push({ ...stroke, points: run });
   }
   return result;
+}
+
+/** One step back: a page, and the ink it had before a change. */
+export interface UndoStep {
+  /** 1-based, as the API numbers pages. */
+  page: number;
+  before: LessonPageInk;
+}
+
+/**
+ * How many steps back a reader remembers. Eighty, as on the web, so that
+ * undo reaches as far on a phone as it does in a browser.
+ *
+ * A step is a whole page's ink rather than an inverse operation, which is
+ * what makes undo one line per edit instead of a reverse for every kind of
+ * change -- and the reason it can be bounded: eighty snapshots of the pages
+ * somebody has just been writing on, not of the book.
+ */
+export const UNDO_LIMIT = 80;
+
+/**
+ * The stack with one more step on it, the oldest dropped once it is full.
+ *
+ * A new array rather than a push, so a caller holding the old one -- a
+ * render that has already read it -- is not changed underneath.
+ */
+export function pushUndo(stack: readonly UndoStep[], step: UndoStep): UndoStep[] {
+  return [...stack.slice(-(UNDO_LIMIT - 1)), step];
 }
