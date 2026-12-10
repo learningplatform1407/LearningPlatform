@@ -1,7 +1,9 @@
+import { APP_NAME } from "@lp/ui";
+
 export function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-background px-md py-2xl">
-      <p className="label-caps mb-md">LearningPlatform</p>
+      <p className="label-caps mb-md">{APP_NAME}</p>
       {/* Arbitrary value, not max-w-sm: Tailwind v4 generates width/max-width
           utilities from the same --spacing-* scale as padding/margin, so our
           --spacing-sm (8px) would silently shadow Tailwind's usual ~24rem

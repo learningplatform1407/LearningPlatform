@@ -9,7 +9,6 @@ export const nav = {
   settings: "Settings",
   questionBank: "Question Bank",
   main: "Main",
-  menu: "Menu",
   openMenu: "Open menu",
   closeMenu: "Close menu",
   mobileMenu: "Mobile menu",

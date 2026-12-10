@@ -1,4 +1,5 @@
 export * from "./books";
+export * from "./brand";
 export * from "./calendar";
 export * from "./feed";
 export * from "./format";

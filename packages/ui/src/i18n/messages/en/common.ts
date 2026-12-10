@@ -1,7 +1,8 @@
+import { APP_NAME } from "../../../brand";
 import { plural } from "../../plural";
 
 export const common = {
-  appName: "LearningPlatform",
+  appName: APP_NAME,
   appDescription: "Cross-platform learning and study application.",
   loading: "Loading...",
   save: "Save",
