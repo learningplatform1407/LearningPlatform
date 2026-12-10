@@ -98,15 +98,48 @@ export function pageTop(page: number, layout: DocumentLayout): number {
   return page * layout.stride;
 }
 
+/** How far the reader may be moved at a given zoom, per axis. */
+export interface OffsetBounds {
+  minTx: number;
+  maxTx: number;
+  minTy: number;
+  maxTy: number;
+}
+
 /**
- * The transform, with the reader kept inside the document.
+ * The limits a drag, a fling and a zoom all have to respect.
+ *
+ * One function for all three, because a fling's momentum is handed these as
+ * its own bounds: if they disagreed with the drag's, a fling would settle
+ * somewhere a finger could not reach, and the next drag would jump.
  *
  * Narrower than the viewport, horizontally, means **centred** rather than
- * clamped: a page at fit-width is exactly as wide as the canvas, and a
- * reader zoomed out from a wider page should not have it pinned to one
- * side. Vertically a short document sits at the top, because a document
- * starts at its first page -- it is not a picture in a frame.
+ * clamped -- min and max meet -- because a page at fit-width is exactly as
+ * wide as the canvas and should not be pinned to one side. Vertically a
+ * short document sits at the top: a document starts at its first page, it
+ * is not a picture in a frame.
  */
+export function offsetBounds(
+  layout: DocumentLayout,
+  scale: number,
+  viewportWidth: number,
+  viewportHeight: number,
+): OffsetBounds {
+  "worklet";
+  const width = layout.contentWidth * scale;
+  const height = layout.contentHeight * scale;
+  const centred = (viewportWidth - width) / 2;
+  const across = width <= viewportWidth;
+  const down = height <= viewportHeight;
+  return {
+    minTx: across ? centred : viewportWidth - width,
+    maxTx: across ? centred : 0,
+    minTy: down ? 0 : viewportHeight - height,
+    maxTy: 0,
+  };
+}
+
+/** The transform, with the reader kept inside the document. */
 export function clampTransform(
   next: ReaderTransform,
   layout: DocumentLayout,
@@ -115,14 +148,12 @@ export function clampTransform(
 ): ReaderTransform {
   "worklet";
   const scale = clampZoom(next.scale);
-  const width = layout.contentWidth * scale;
-  const height = layout.contentHeight * scale;
-  const tx =
-    width <= viewportWidth
-      ? (viewportWidth - width) / 2
-      : Math.min(0, Math.max(viewportWidth - width, next.tx));
-  const ty = height <= viewportHeight ? 0 : Math.min(0, Math.max(viewportHeight - height, next.ty));
-  return { scale, tx, ty };
+  const bounds = offsetBounds(layout, scale, viewportWidth, viewportHeight);
+  return {
+    scale,
+    tx: Math.min(bounds.maxTx, Math.max(bounds.minTx, next.tx)),
+    ty: Math.min(bounds.maxTy, Math.max(bounds.minTy, next.ty)),
+  };
 }
 
 /**

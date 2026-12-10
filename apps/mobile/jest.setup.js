@@ -55,7 +55,7 @@ jest.mock("@shopify/react-native-skia", () => {
     Skia: {
       Path: { MakeFromSVGString: (svg) => ({ svg }) },
       Data: { fromBytes: (bytes) => ({ bytes }) },
-      Image: { MakeFromEncoded: (data) => ({ data, width: () => 0, height: () => 0 }) },
+      Image: { MakeImageFromEncoded: (data) => ({ data, width: () => 0, height: () => 0 }) },
     },
   };
 });

@@ -2,6 +2,7 @@ import {
   clampTransform,
   documentLayout,
   fitTransform,
+  offsetBounds,
   OVERSCAN_PAGES,
   pageToDocument,
   pageTop,
@@ -205,5 +206,35 @@ describe("pointToPage", () => {
     expect(back.page).toBe(point.page);
     expect(back.u).toBeCloseTo(point.u, 5);
     expect(back.v).toBeCloseTo(point.v, 5);
+  });
+});
+
+describe("offsetBounds", () => {
+  test("at fit-width there is nowhere to go", () => {
+    const bounds = offsetBounds(layout, 1, 300, 800);
+    expect(bounds.minTx).toBe(0);
+    expect(bounds.maxTx).toBe(0);
+    expect(bounds.maxTy).toBe(0);
+    expect(bounds.minTy).toBeCloseTo(800 - layout.contentHeight, 5);
+  });
+
+  test("zoomed in, the page can be panned by what it overhangs", () => {
+    const bounds = offsetBounds(layout, 2, 300, 800);
+    expect(bounds.minTx).toBe(-300); // 600 wide in a 300 canvas
+    expect(bounds.maxTx).toBe(0);
+  });
+
+  test("a page narrower than the canvas has one position, not a range", () => {
+    const bounds = offsetBounds(layout, 1, 400, 800);
+    expect(bounds.minTx).toBe(50);
+    expect(bounds.maxTx).toBe(50);
+  });
+
+  test("they are the bounds a drag is clamped to", () => {
+    // The same limits a fling is handed, so momentum cannot settle
+    // somewhere a finger could not reach.
+    const bounds = offsetBounds(layout, 2, 300, 800);
+    expect(clampTransform({ scale: 2, tx: -9999, ty: 0 }, layout, 300, 800).tx).toBe(bounds.minTx);
+    expect(clampTransform({ scale: 2, tx: 9999, ty: 0 }, layout, 300, 800).tx).toBe(bounds.maxTx);
   });
 });
