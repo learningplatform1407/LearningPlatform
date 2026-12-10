@@ -15,16 +15,21 @@ import { CheckIcon } from "@/components/icons";
 import { useI18n } from "@/lib/i18n";
 import { useFormatMinutes, useSetLessonDone } from "@/lib/use-learning-plan";
 
+/** Whether the lessons come from more than one book, so each says which. */
+export function spansBooks(days: LearningPlanDay[]): boolean {
+  return new Set(days.flatMap((day) => day.lessons.map((lesson) => lesson.book_id))).size > 1;
+}
+
 /** One lesson of the plan: a tick, the lesson as a link, and its time. A
  * lesson ticked by passing its questions says so. */
 export function PlanLessonRow({
   planId,
   lesson,
-  showSubChapter = true,
+  showBook = false,
 }: {
   planId: string;
   lesson: LearningPlanLesson;
-  showSubChapter?: boolean;
+  showBook?: boolean;
 }) {
   const { t } = useI18n();
   const formatMinutes = useFormatMinutes();
@@ -52,7 +57,8 @@ export function PlanLessonRow({
         </Link>
         <p className="m-0 text-caption text-muted-foreground">
           {[
-            showSubChapter ? lesson.sub_chapter_title : null,
+            showBook ? lesson.book_title : null,
+            lesson.sub_chapter_title,
             t("plan.dayMinutes", { time: formatMinutes(lesson.estimated_minutes) }),
             lesson.done_source === "passed" ? t("plan.passed") : null,
           ]
@@ -64,7 +70,17 @@ export function PlanLessonRow({
   );
 }
 
-function DayBlock({ planId, day, today }: { planId: string; day: LearningPlanDay; today: string }) {
+function DayBlock({
+  planId,
+  day,
+  today,
+  showBook,
+}: {
+  planId: string;
+  day: LearningPlanDay;
+  today: string;
+  showBook: boolean;
+}) {
   const { t, language } = useI18n();
   const formatMinutes = useFormatMinutes();
   const isToday = day.date === today;
@@ -81,7 +97,12 @@ function DayBlock({ planId, day, today }: { planId: string; day: LearningPlanDay
       </h4>
       <ul className="m-0 list-none p-0">
         {day.lessons.map((lesson) => (
-          <PlanLessonRow key={lesson.document_id} planId={planId} lesson={lesson} />
+          <PlanLessonRow
+            key={lesson.document_id}
+            planId={planId}
+            lesson={lesson}
+            showBook={showBook}
+          />
         ))}
       </ul>
     </section>
@@ -103,6 +124,7 @@ export function PlanSchedule({
   const { t, language } = useI18n();
   const formatMinutes = useFormatMinutes();
   const thisWeek = weekDates(today)[0]!;
+  const showBook = spansBooks(days);
   const weeks = groupByWeek(days);
   const earlier = weeks.filter((week) => week.weekStart < thisWeek);
   const ahead = weeks.filter((week) => week.weekStart >= thisWeek);
@@ -115,7 +137,7 @@ export function PlanSchedule({
         </h3>
         {group.items.map((day) =>
           planId ? (
-            <DayBlock key={day.date} planId={planId} day={day} today={today} />
+            <DayBlock key={day.date} planId={planId} day={day} today={today} showBook={showBook} />
           ) : (
             <section key={day.date} className="mt-md">
               <h4 className="m-0 flex items-baseline justify-between gap-sm text-toc font-extrabold text-foreground">
@@ -132,6 +154,7 @@ export function PlanSchedule({
                   >
                     {lesson.title}
                     <span className="ml-sm text-caption text-muted-foreground">
+                      {showBook && lesson.book_title ? `${lesson.book_title} · ` : ""}
                       {formatMinutes(lesson.estimated_minutes)}
                     </span>
                   </li>

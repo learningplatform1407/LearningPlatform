@@ -1,6 +1,6 @@
 "use client";
 
-import { formatPlanDay, weekdayOf } from "@lp/ui";
+import { formatPlanDay, formatPlanTitle, weekdayOf } from "@lp/ui";
 import Link from "next/link";
 
 import { useI18n } from "@/lib/i18n";
@@ -25,7 +25,7 @@ export function TodaysPlanCard() {
     <section aria-labelledby="todays-plan" className="mt-lg border-t border-border pt-md">
       <div className="flex items-baseline justify-between gap-sm">
         <h2 id="todays-plan" className="label-caps m-0">
-          {t("plan.hubTitle")} · {plan.book_title}
+          {t("plan.hubTitle")} · {formatPlanTitle(plan, t)}
         </h2>
         <Link href="/plan" className="shrink-0 text-toc font-bold text-accent hover:underline">
           {t("plan.hubOpen")}
@@ -34,7 +34,12 @@ export function TodaysPlanCard() {
       {lessons.length > 0 ? (
         <ul className="m-0 mt-xs list-none p-0">
           {lessons.map((lesson) => (
-            <PlanLessonRow key={lesson.document_id} planId={plan.id} lesson={lesson} />
+            <PlanLessonRow
+              key={lesson.document_id}
+              planId={plan.id}
+              lesson={lesson}
+              showBook={plan.books.length > 1}
+            />
           ))}
         </ul>
       ) : (

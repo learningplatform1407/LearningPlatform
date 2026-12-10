@@ -32,6 +32,8 @@ function lesson(id: string, title: string, done = false) {
   return {
     document_id: id,
     title,
+    book_id: "b1",
+    book_title: "Psychology",
     sub_chapter_id: "s1",
     sub_chapter_title: "Cognition",
     estimated_minutes: 20,
@@ -43,8 +45,9 @@ function lesson(id: string, title: string, done = false) {
 function makePlan(overrides: Partial<LearningPlan> = {}): LearningPlan {
   return {
     id: "p1",
-    book_id: "b1",
-    book_title: "Psychology",
+    name: null,
+    books: [{ id: "b1", title: "Psychology" }],
+    book_order: "parallel",
     sub_chapter_ids: ["s1"],
     start_date: "2026-10-12",
     end_date: "2026-10-23",
@@ -153,4 +156,67 @@ test("stopping the plan asks first", async () => {
 
   await waitFor(() => expect(mockAbandonLearningPlan).toHaveBeenCalledWith("p1"));
   expect(await screen.findByText("Plan your learning")).toBeTruthy();
+});
+
+test("a plan from several books is named by them all", async () => {
+  mockGetActiveLearningPlan.mockResolvedValue({
+    today: TODAY,
+    plan: makePlan({
+      books: [
+        { id: "b1", title: "Psychology" },
+        { id: "b2", title: "Biology" },
+      ],
+    }),
+  });
+  renderScreen();
+
+  expect(await screen.findByText("Psychology and Biology")).toBeTruthy();
+});
+
+test("history shows the last three plans, and the rest on request", async () => {
+  mockGetActiveLearningPlan.mockResolvedValue({ today: TODAY, plan: null });
+  mockListLearningPlans.mockResolvedValue(
+    ["Art", "Biology", "Chemistry", "Drama", "Economics"].map((title, index) => ({
+      id: `p${index}`,
+      name: null,
+      books: [{ id: `b${index}`, title }],
+      start_date: "2026-09-01",
+      end_date: "2026-09-14",
+      status: "abandoned",
+      lesson_count: 4,
+      done_count: 1,
+      created_at: "2026-09-01T09:00:00Z",
+      finished_at: "2026-09-10T09:00:00Z",
+    })),
+  );
+  renderScreen();
+
+  expect(await screen.findByText("Chemistry")).toBeTruthy();
+  expect(screen.queryByText("Drama")).toBeNull();
+
+  fireEvent.press(screen.getByRole("button", { name: "Show all earlier plans (5)" }));
+  expect(screen.getByText("Economics")).toBeTruthy();
+
+  fireEvent.press(screen.getByRole("button", { name: "Show fewer" }));
+  expect(screen.queryByText("Drama")).toBeNull();
+});
+
+test("a named plan goes by its name and can be renamed without moving lessons", async () => {
+  mockGetActiveLearningPlan.mockResolvedValue({
+    today: TODAY,
+    plan: makePlan({ name: "Exam prep" }),
+  });
+  mockUpdateLearningPlan.mockResolvedValue(makePlan({ name: "Finals" }));
+  renderScreen();
+
+  expect(await screen.findByText("Exam prep")).toBeTruthy();
+  expect(screen.getByText(/^Psychology ·/)).toBeTruthy();
+
+  fireEvent.press(screen.getByRole("button", { name: "Edit plan" }));
+  fireEvent.changeText(screen.getByLabelText("Name (optional)"), "Finals");
+  fireEvent.press(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() =>
+    expect(mockUpdateLearningPlan).toHaveBeenCalledWith("p1", { name: "Finals" }),
+  );
 });

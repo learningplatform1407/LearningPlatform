@@ -3,7 +3,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.learning_plans.constants import DoneSource, PlanStatus, ScheduleStatus
+from app.learning_plans.constants import (
+    MAX_PLAN_BOOKS,
+    MAX_PLAN_NAME_LENGTH,
+    BookOrder,
+    DoneSource,
+    PlanStatus,
+    ScheduleStatus,
+)
 
 
 def _clean_weekdays(value: list[int]) -> list[int]:
@@ -12,18 +19,34 @@ def _clean_weekdays(value: list[int]) -> list[int]:
     return sorted(set(value))
 
 
-class LearningPlanRequest(BaseModel):
-    """What a learner chooses in the plan wizard. `weekdays` are 0 (Monday)
-    to 6 (Sunday)."""
+def _clean_name(value: str | None) -> str | None:
+    """Trimmed, and blank means no name."""
+    return (value or "").strip() or None
 
-    book_id: UUID
+
+class LearningPlanRequest(BaseModel):
+    """What a learner chooses in the plan wizard. `book_ids` are in the order
+    chosen, and every one needs at least one of `sub_chapter_ids`; `weekdays`
+    are 0 (Monday) to 6 (Sunday)."""
+
+    book_ids: list[UUID] = Field(min_length=1, max_length=MAX_PLAN_BOOKS)
+    book_order: BookOrder = BookOrder.PARALLEL
     sub_chapter_ids: list[UUID] = Field(min_length=1)
     start_date: date
     end_date: date
     weekdays: list[int] = Field(min_length=1)
     skip_passed: bool = True
+    name: str | None = Field(default=None, max_length=MAX_PLAN_NAME_LENGTH)
 
     _weekdays = field_validator("weekdays")(_clean_weekdays)
+    _name = field_validator("name")(_clean_name)
+
+    @field_validator("book_ids")
+    @classmethod
+    def _distinct_books(cls, value: list[UUID]) -> list[UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("a book can be chosen only once")
+        return value
 
 
 class LearningPlanCreateRequest(LearningPlanRequest):
@@ -32,6 +55,10 @@ class LearningPlanCreateRequest(LearningPlanRequest):
 
 
 class LearningPlanUpdateRequest(BaseModel):
+    """Only what's sent changes. A new end date or new days re-spread the
+    plan; a name alone doesn't, and a blank one clears it."""
+
+    name: str | None = Field(default=None, max_length=MAX_PLAN_NAME_LENGTH)
     end_date: date | None = None
     weekdays: list[int] | None = Field(default=None, min_length=1)
 
@@ -40,10 +67,19 @@ class LearningPlanUpdateRequest(BaseModel):
     def _weekdays(cls, value: list[int] | None) -> list[int] | None:
         return None if value is None else _clean_weekdays(value)
 
+    _name = field_validator("name")(_clean_name)
+
+
+class PlanBookResponse(BaseModel):
+    id: UUID
+    title: str
+
 
 class PlanLessonResponse(BaseModel):
     document_id: UUID
     title: str
+    book_id: UUID | None
+    book_title: str | None
     sub_chapter_id: UUID | None
     sub_chapter_title: str | None
     estimated_minutes: int
@@ -73,8 +109,10 @@ class LearningPlanPreviewResponse(BaseModel):
 
 class LearningPlanResponse(BaseModel):
     id: UUID
-    book_id: UUID
-    book_title: str
+    name: str | None
+    # The plan's books still in the library, in the order chosen.
+    books: list[PlanBookResponse]
+    book_order: BookOrder
     sub_chapter_ids: list[UUID]
     start_date: date
     end_date: date
@@ -105,8 +143,8 @@ class ActiveLearningPlanResponse(BaseModel):
 
 class LearningPlanSummaryResponse(BaseModel):
     id: UUID
-    book_id: UUID
-    book_title: str
+    name: str | None
+    books: list[PlanBookResponse]
     start_date: date
     end_date: date
     status: PlanStatus

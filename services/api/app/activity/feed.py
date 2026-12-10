@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
@@ -57,9 +58,10 @@ def _to_responses(db: Session, events: Sequence[ActivityEvent]) -> list[Activity
     )
 
     book_ids = {
-        uuid.UUID(event.payload["book_id"])
+        book_id
         for event in events
-        if event.kind == ActivityKind.PLAN_COMPLETED and "book_id" in event.payload
+        if event.kind == ActivityKind.PLAN_COMPLETED
+        for book_id in _plan_book_ids(event.payload)
     }
     book_titles = (
         dict(db.execute(select(Book.id, Book.title).where(Book.id.in_(book_ids))).tuples().all())
@@ -98,14 +100,25 @@ def _to_responses(db: Session, events: Sequence[ActivityEvent]) -> list[Activity
             response.score_percent = event.payload.get("score_percent")
             response.opponent_score_percent = event.payload.get("opponent_score_percent")
         elif event.kind == ActivityKind.PLAN_COMPLETED:
-            book_id = uuid.UUID(event.payload["book_id"])
-            if book_id not in book_titles:
+            named = [
+                book_titles[book_id]
+                for book_id in _plan_book_ids(event.payload)
+                if book_id in book_titles
+            ]
+            if not named:
                 continue
-            response.book_id = book_id
-            response.book_title = book_titles[book_id]
+            response.book_titles = named
             response.lesson_count = event.payload.get("lesson_count")
         responses.append(response)
     return responses
+
+
+def _plan_book_ids(payload: dict[str, Any]) -> list[uuid.UUID]:
+    """A finished plan's books; plans from before several books were allowed
+    recorded the one."""
+    if "book_ids" in payload:
+        return [uuid.UUID(book_id) for book_id in payload["book_ids"]]
+    return [uuid.UUID(payload["book_id"])] if "book_id" in payload else []
 
 
 def list_following_activity(

@@ -73,6 +73,15 @@ const TREE = {
         },
       ],
     },
+    {
+      ...node("b2", "Biology"),
+      chapters: [
+        {
+          ...node("c3", "Cells"),
+          sub_chapters: [{ ...node("s4", "Membranes"), lessons: [node("d5", "Transport")] }],
+        },
+      ],
+    },
   ],
   uncategorized_lessons: [],
 };
@@ -92,6 +101,8 @@ const PREVIEW = {
         {
           document_id: "d2",
           title: "Attention",
+          book_id: "b1",
+          book_title: "Psychology",
           sub_chapter_id: "s1",
           sub_chapter_title: "Cognition",
           estimated_minutes: 20,
@@ -127,6 +138,7 @@ test("the wizard walks topic to days, previews, and creates the plan", async () 
   renderScreen();
 
   fireEvent.press(await screen.findByRole("button", { name: /Psychology/ }));
+  fireEvent.press(screen.getByRole("button", { name: "Next" }));
   expect(screen.getByText("Step 2 of 5")).toBeTruthy();
   fireEvent.press(screen.getByRole("checkbox", { name: "Foundations" }));
   fireEvent.press(screen.getByRole("button", { name: "Next" }));
@@ -148,7 +160,8 @@ test("the wizard walks topic to days, previews, and creates the plan", async () 
   expect(await screen.findByText(/^Attention/)).toBeTruthy();
   await waitFor(() =>
     expect(mockPreviewLearningPlan).toHaveBeenLastCalledWith({
-      book_id: "b1",
+      book_ids: ["b1"],
+      book_order: "parallel",
       sub_chapter_ids: ["s1", "s2"],
       start_date: TODAY,
       end_date: "2026-11-08",
@@ -157,12 +170,13 @@ test("the wizard walks topic to days, previews, and creates the plan", async () 
     }),
   );
   expect(screen.getByText("2 lessons · 10 study days · about 20 min a day")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Name (optional)"), "  Exam prep ");
 
   fireEvent.press(screen.getByRole("button", { name: "Create plan" }));
 
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/plan"));
   expect(mockCreateLearningPlan).toHaveBeenCalledWith(
-    expect.objectContaining({ book_id: "b1", replace: false }),
+    expect.objectContaining({ book_ids: ["b1"], name: "Exam prep", replace: false }),
   );
 });
 
@@ -170,6 +184,7 @@ test("a custom end date steps a day at a time", async () => {
   renderScreen();
 
   fireEvent.press(await screen.findByRole("button", { name: /Psychology/ }));
+  fireEvent.press(screen.getByRole("button", { name: "Next" }));
   fireEvent.press(screen.getByRole("checkbox", { name: "Foundations" }));
   fireEvent.press(screen.getByRole("button", { name: "Next" }));
   fireEvent.press(screen.getByRole("button", { name: "Next" }));
@@ -179,4 +194,33 @@ test("a custom end date steps a day at a time", async () => {
 
   // Two weeks from Monday ends Sunday the 25th; a day later is the 26th.
   expect(screen.getByText("Ends on Mon, Oct 26")).toBeTruthy();
+});
+
+test("several books can share a plan, one after another in the order picked", async () => {
+  renderScreen();
+
+  fireEvent.press(await screen.findByRole("button", { name: /Biology/ }));
+  fireEvent.press(screen.getByRole("button", { name: /Psychology/ }));
+  fireEvent.press(screen.getByRole("button", { name: "One after another" }));
+  expect(screen.getByRole("button", { name: "Biology, number 1", selected: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Psychology, number 2" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Next" }));
+
+  // Every book needs a chapter before going on.
+  fireEvent.press(screen.getByRole("checkbox", { name: "Foundations" }));
+  expect(screen.getByText("Choose at least one chapter from every book.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Next", disabled: true })).toBeTruthy();
+  fireEvent.press(screen.getByRole("checkbox", { name: "Cells" }));
+  fireEvent.press(screen.getByRole("button", { name: "Next" }));
+
+  expect(screen.getByText("Biology · Cells")).toBeTruthy();
+  await waitFor(() =>
+    expect(mockPreviewLearningPlan).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        book_ids: ["b2", "b1"],
+        book_order: "sequential",
+        sub_chapter_ids: ["s4", "s1", "s2"],
+      }),
+    ),
+  );
 });

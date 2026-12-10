@@ -31,6 +31,8 @@ function lesson(id: string, title: string, done = false) {
   return {
     document_id: id,
     title,
+    book_id: "b1",
+    book_title: "Psychology",
     sub_chapter_id: "s1",
     sub_chapter_title: "Cognition",
     estimated_minutes: 20,
@@ -42,8 +44,9 @@ function lesson(id: string, title: string, done = false) {
 function makePlan(overrides: Partial<LearningPlan> = {}): LearningPlan {
   return {
     id: "p1",
-    book_id: "b1",
-    book_title: "Psychology",
+    name: null,
+    books: [{ id: "b1", title: "Psychology" }],
+    book_order: "parallel",
     sub_chapter_ids: ["s1"],
     start_date: "2026-10-12",
     end_date: "2026-10-23",
@@ -101,8 +104,8 @@ test("a plan just completed is celebrated, with a way to start another", async (
   listLearningPlans.mockResolvedValue([
     {
       id: "p0",
-      book_id: "b1",
-      book_title: "Psychology",
+      name: null,
+      books: [{ id: "b1", title: "Psychology" }],
       start_date: "2026-09-01",
       end_date: "2026-09-14",
       status: "completed",
@@ -223,4 +226,71 @@ test("in Romanian", async () => {
 
   expect(await screen.findByText("În grafic")).toBeInTheDocument();
   expect(screen.getByText(/1 din 4 lecții/)).toBeInTheDocument();
+});
+
+test("a plan from several books is named by them all", async () => {
+  getActiveLearningPlan.mockResolvedValue({
+    today: TODAY,
+    plan: makePlan({
+      books: [
+        { id: "b1", title: "Psychology" },
+        { id: "b2", title: "Biology" },
+      ],
+    }),
+  });
+  renderPage();
+
+  expect(
+    await screen.findByRole("heading", { name: "Psychology and Biology" }),
+  ).toBeInTheDocument();
+});
+
+test("history shows the last three plans, and the rest on request", async () => {
+  getActiveLearningPlan.mockResolvedValue({ today: TODAY, plan: null });
+  listLearningPlans.mockResolvedValue(
+    ["Art", "Biology", "Chemistry", "Drama", "Economics"].map((title, index) => ({
+      id: `p${index}`,
+      name: null,
+      books: [{ id: `b${index}`, title }],
+      start_date: "2026-09-01",
+      end_date: "2026-09-14",
+      status: "abandoned",
+      lesson_count: 4,
+      done_count: 1,
+      created_at: "2026-09-01T09:00:00Z",
+      finished_at: "2026-09-10T09:00:00Z",
+    })),
+  );
+  const user = userEvent.setup();
+  renderPage();
+
+  expect(await screen.findByText("Chemistry")).toBeInTheDocument();
+  expect(screen.queryByText("Drama")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Show all earlier plans (5)" }));
+  expect(screen.getByText("Economics")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Show fewer" }));
+  expect(screen.queryByText("Drama")).not.toBeInTheDocument();
+});
+
+test("a named plan goes by its name and can be renamed without moving lessons", async () => {
+  getActiveLearningPlan.mockResolvedValue({
+    today: TODAY,
+    plan: makePlan({ name: "Exam prep" }),
+  });
+  updateLearningPlan.mockResolvedValue(makePlan({ name: "Finals" }));
+  const user = userEvent.setup();
+  renderPage();
+
+  expect(await screen.findByRole("heading", { name: "Exam prep" })).toBeInTheDocument();
+  expect(screen.getByText(/Psychology ·/)).toBeInTheDocument();
+
+  await user.click(screen.getByRole("button", { name: "Edit plan" }));
+  const field = screen.getByRole("textbox", { name: /Name/ });
+  await user.clear(field);
+  await user.type(field, "Finals");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() => expect(updateLearningPlan).toHaveBeenCalledWith("p1", { name: "Finals" }));
 });

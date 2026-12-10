@@ -17,26 +17,34 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.learning_plans.constants import PlanStatus
+from app.learning_plans.constants import BookOrder, PlanStatus
 
 
 class LearningPlan(Base):
-    """A learner's schedule for working through part of a book: the lessons of
-    the sub-chapters they chose, spread over the weekdays they study between
-    two dates (docs/architecture/learning-plans.md).
+    """A learner's schedule for working through parts of one or more books:
+    the lessons of the sub-chapters they chose, spread over the weekdays they
+    study between two dates (docs/architecture/learning-plans.md).
 
     One active plan per learner -- the partial unique index -- with finished
     and abandoned ones kept as history. `weekdays` is a bitmask, Monday bit 0.
     `base_daily_minutes` is the load per study day the plan started with, the
     yardstick for calling the days left "heavy" after falling behind.
-    `sub_chapter_ids` records the choice itself, beyond the lessons it
-    resolved to then.
+    `book_ids` (in the order chosen) and `sub_chapter_ids` record the choice
+    itself, beyond the lessons it resolved to then; they are plain ids, not
+    foreign keys, so deleting a book takes its lessons out of the plan (they
+    cascade) but leaves the plan. `book_order` says how the books were laid
+    out across the days; the lessons' `position` already carries the result.
+    `name` is the learner's own title; without one, the apps name the plan by
+    its books.
     """
 
     __tablename__ = "learning_plans"
     __table_args__ = (
         CheckConstraint(
             "status IN ('active', 'completed', 'abandoned')", name="ck_learning_plans_status"
+        ),
+        CheckConstraint(
+            "book_order IN ('parallel', 'sequential')", name="ck_learning_plans_book_order"
         ),
         CheckConstraint("end_date >= start_date", name="ck_learning_plans_dates"),
         CheckConstraint("weekdays > 0 AND weekdays < 128", name="ck_learning_plans_weekdays"),
@@ -52,7 +60,9 @@ class LearningPlan(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
-    book_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"))
+    name: Mapped[str | None] = mapped_column(String, default=None)
+    book_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    book_order: Mapped[str] = mapped_column(String, default=BookOrder.PARALLEL)
     sub_chapter_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
@@ -68,7 +78,7 @@ class LearningPlan(Base):
 
 
 class LearningPlanLesson(Base):
-    """One lesson in a plan: its place in book order, its time estimate (taken
+    """One lesson in a plan: its place in the plan's order, its time estimate (taken
     once, when the plan was made), the day it's planned for and whether it's
     done.
 

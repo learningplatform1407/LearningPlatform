@@ -106,6 +106,7 @@ export type LearningPlanPreview = z.infer<typeof learningPlanPreviewSchema>;
 export type LearningPlan = z.infer<typeof learningPlanResponseSchema>;
 export type LearningPlanDay = LearningPlan["days"][number];
 export type LearningPlanLesson = LearningPlanDay["lessons"][number];
+export type PlanBookOrder = LearningPlan["book_order"];
 export type LearningPlanSummary = z.infer<typeof learningPlanSummarySchema>;
 export type ActiveLearningPlan = z.infer<typeof activeLearningPlanSchema>;
 export type EntitlementResponse = z.infer<typeof entitlementResponseSchema>;

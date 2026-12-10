@@ -152,7 +152,9 @@ classDiagram
     class LearningPlan {
         +UUID id
         +UUID user_id
-        +UUID book_id
+        +string name
+        +json book_ids
+        +string book_order
         +json sub_chapter_ids
         +date start_date
         +date end_date
@@ -421,7 +423,6 @@ classDiagram
     QuizSession "1" -- "*" Challenge : source (CASCADE); answer (SET NULL)
 
     Profile "1" -- "*" LearningPlan : CASCADE, one active at a time
-    Book "1" -- "*" LearningPlan : CASCADE
     LearningPlan "1" -- "*" LearningPlanLesson : CASCADE
     Document "1" -- "*" LearningPlanLesson : CASCADE
 ```

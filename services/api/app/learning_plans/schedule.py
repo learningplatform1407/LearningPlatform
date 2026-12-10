@@ -67,6 +67,26 @@ def spread(minutes: list[int], days: list[date]) -> list[date]:
     return placed
 
 
+def interleave(groups: list[list[int]]) -> list[tuple[int, int]]:
+    """One order for several ordered lists of lesson minutes, as (group,
+    index) pairs, mixing them so each advances at the same pace.
+
+    Each lesson sits at the middle of its stretch of its own group's minutes,
+    as a fraction of that group's total, and the lessons are taken in that
+    order -- earlier groups first on a tie. A group's own order is kept, and
+    a long book and a short one finish together instead of the short one
+    first.
+    """
+    keyed: list[tuple[float, int, int]] = []
+    for group, minutes in enumerate(groups):
+        total = sum(minutes)
+        before = 0
+        for index, weight in enumerate(minutes):
+            keyed.append(((before + weight / 2) / total, group, index))
+            before += weight
+    return [(group, index) for _, group, index in sorted(keyed)]
+
+
 def _words(node: Any) -> int:
     """Words in every `text` string of an extracted-content tree."""
     if isinstance(node, dict):

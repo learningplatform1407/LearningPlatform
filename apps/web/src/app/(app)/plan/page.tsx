@@ -1,7 +1,16 @@
 "use client";
 
-import type { LearningPlan, LearningPlanSummary } from "@lp/contracts";
-import { formatPlanDate, formatPlanDay, weekdayLabels, weekdayOf } from "@lp/ui";
+import type { LearningPlan, LearningPlanSummary, LearningPlanUpdateRequest } from "@lp/contracts";
+import {
+  formatBookList,
+  formatPlanDate,
+  formatPlanDay,
+  formatPlanTitle,
+  MAX_PLAN_NAME_LENGTH,
+  PLAN_HISTORY_PREVIEW,
+  weekdayLabels,
+  weekdayOf,
+} from "@lp/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
@@ -30,10 +39,11 @@ import { PlanLessonRow, PlanSchedule, WeekStrip } from "./plan-parts";
 function useUpdatePlan(planId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: { end_date?: string; weekdays?: number[] }) =>
+    mutationFn: (data: LearningPlanUpdateRequest) =>
       getBrowserApiClient().updateLearningPlan(planId, data),
     onSuccess: (plan) => {
       queryClient.setQueryData(ACTIVE_PLAN_KEY, { today: plan.today, plan });
+      void queryClient.invalidateQueries({ queryKey: PLAN_HISTORY_KEY });
     },
   });
 }
@@ -98,7 +108,12 @@ function Today({ plan }: { plan: LearningPlan }) {
       {lessons.length > 0 ? (
         <ul className="m-0 mt-sm list-none p-0">
           {lessons.map((lesson) => (
-            <PlanLessonRow key={lesson.document_id} planId={plan.id} lesson={lesson} />
+            <PlanLessonRow
+              key={lesson.document_id}
+              planId={plan.id}
+              lesson={lesson}
+              showBook={plan.books.length > 1}
+            />
           ))}
         </ul>
       ) : (
@@ -132,6 +147,7 @@ function EditPlan({
   onClose: () => void;
 }) {
   const { t, language } = useI18n();
+  const [name, setName] = useState(plan.name ?? "");
   const [endDate, setEndDate] = useState(plan.end_date);
   const [weekdays, setWeekdays] = useState<number[]>(plan.weekdays);
   const update = useUpdatePlan(plan.id);
@@ -139,8 +155,22 @@ function EditPlan({
 
   return (
     <Modal open={open} onClose={onClose} title={t("plan.editTitle")} compact>
-      <p className="m-0 text-sm text-muted-foreground">{t("plan.editHint")}</p>
-      <label className="mt-md flex flex-col gap-xs text-sm font-bold text-foreground">
+      <label className="flex flex-col gap-xs text-sm font-bold text-foreground">
+        {t("plan.nameLabel")}
+        <input
+          type="text"
+          value={name}
+          maxLength={MAX_PLAN_NAME_LENGTH}
+          placeholder={formatBookList(
+            plan.books.map((book) => book.title),
+            t,
+          )}
+          onChange={(event) => setName(event.target.value)}
+          className="rounded-md border border-border bg-background px-sm py-xs font-normal"
+        />
+      </label>
+      <p className="mt-md text-sm text-muted-foreground">{t("plan.editHint")}</p>
+      <label className="mt-xs flex flex-col gap-xs text-sm font-bold text-foreground">
         {t("plan.wizard.endDate")}
         <input
           type="date"
@@ -183,9 +213,18 @@ function EditPlan({
         </Button>
         <Button
           disabled={weekdays.length === 0 || !endDate || update.isPending}
-          onClick={() =>
-            update.mutate({ end_date: endDate, weekdays }, { onSuccess: () => onClose() })
-          }
+          onClick={() => {
+            // Only what changed, so renaming alone leaves the days as they are.
+            const sameDays =
+              endDate === plan.end_date && weekdays.join() === [...plan.weekdays].sort().join();
+            update.mutate(
+              {
+                ...(name.trim() !== (plan.name ?? "") && { name: name.trim() }),
+                ...(!sameDays && { end_date: endDate, weekdays }),
+              },
+              { onSuccess: () => onClose() },
+            );
+          }}
         >
           {t("plan.save")}
         </Button>
@@ -213,7 +252,7 @@ function ActivePlan({ plan }: { plan: LearningPlan }) {
     <>
       <PageHeader
         kicker={t("plan.title")}
-        title={plan.book_title}
+        title={formatPlanTitle(plan, t)}
         actions={
           <>
             <Button variant="secondary" onClick={() => setEditing(true)}>
@@ -226,6 +265,12 @@ function ActivePlan({ plan }: { plan: LearningPlan }) {
         }
       >
         <p className="m-0 flex flex-wrap items-center gap-sm text-toc text-muted-foreground">
+          {/* A named plan still says what it covers. */}
+          {plan.name &&
+            `${formatBookList(
+              plan.books.map((book) => book.title),
+              t,
+            )} · `}
           {t("plan.range", {
             start: formatPlanDate(plan.start_date, language),
             end: formatPlanDate(plan.end_date, language),
@@ -280,22 +325,25 @@ function ActivePlan({ plan }: { plan: LearningPlan }) {
   );
 }
 
+/** The latest few earlier plans, and the rest behind "Show all". */
 function History({ plans }: { plans: LearningPlanSummary[] }) {
   const { t, language } = useI18n();
+  const [showAll, setShowAll] = useState(false);
   if (plans.length === 0) return null;
+  const shown = showAll ? plans : plans.slice(0, PLAN_HISTORY_PREVIEW);
   return (
     <section aria-labelledby="plan-history" className="mt-xl border-t border-border pt-md">
       <h2 id="plan-history" className="label-caps m-0">
         {t("plan.history")}
       </h2>
       <ul className="m-0 mt-sm list-none p-0">
-        {plans.map((plan) => (
+        {shown.map((plan) => (
           <li
             key={plan.id}
             className="flex items-start justify-between gap-sm border-t border-border py-sm first:border-t-0"
           >
             <div>
-              <p className="m-0 text-ui font-bold text-foreground">{plan.book_title}</p>
+              <p className="m-0 text-ui font-bold text-foreground">{formatPlanTitle(plan, t)}</p>
               <p className="m-0 text-caption text-muted-foreground">
                 {t("plan.historyLine", {
                   start: formatPlanDate(plan.start_date, language),
@@ -309,6 +357,11 @@ function History({ plans }: { plans: LearningPlanSummary[] }) {
           </li>
         ))}
       </ul>
+      {plans.length > PLAN_HISTORY_PREVIEW && (
+        <Button variant="ghost" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+          {showAll ? t("plan.historyShowFewer") : t("plan.historyShowAll", { count: plans.length })}
+        </Button>
+      )}
     </section>
   );
 }
@@ -354,7 +407,7 @@ export default function PlanPage() {
               <p className="m-0 text-ui font-extrabold text-good">{t("plan.completedTitle")}</p>
               <p className="m-0 text-sm text-foreground">
                 {t("plan.completedBody", {
-                  book: justCompleted.book_title,
+                  book: formatPlanTitle(justCompleted, t),
                   count: justCompleted.lesson_count,
                 })}
               </p>

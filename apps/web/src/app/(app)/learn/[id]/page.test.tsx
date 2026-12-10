@@ -2180,6 +2180,8 @@ describe("in a learning plan", () => {
   const planLesson = {
     document_id: "d1",
     title: "Intro to Systems",
+    book_id: "b1",
+    book_title: "Psychology",
     sub_chapter_id: null,
     sub_chapter_title: null,
     estimated_minutes: 20,
@@ -2188,8 +2190,9 @@ describe("in a learning plan", () => {
   };
   const plan = {
     id: "p1",
-    book_id: "b1",
-    book_title: "Psychology",
+    name: null,
+    books: [{ id: "b1", title: "Psychology" }],
+    book_order: "parallel",
     sub_chapter_ids: [],
     start_date: "2026-10-12",
     end_date: "2026-10-23",

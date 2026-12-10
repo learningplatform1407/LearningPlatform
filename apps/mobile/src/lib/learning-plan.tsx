@@ -6,6 +6,7 @@ import type {
 } from "@lp/contracts";
 import {
   formatPlanDate,
+  formatPlanTitle,
   formatPlanDay,
   groupByWeek,
   splitMinutes,
@@ -131,8 +132,27 @@ export function todayOf(plan: LearningPlan): LearningPlanLesson[] {
   return plan.days.find((day) => day.date === plan.today)?.lessons ?? [];
 }
 
+/** Whether the lessons come from more than one book, so each says which. */
+export function spansBooks(days: LearningPlanDay[]): boolean {
+  return new Set(days.flatMap((day) => day.lessons.map((lesson) => lesson.book_id))).size > 1;
+}
+
+/** What a plan is called: its name, or else its books. */
+export function usePlanTitle(): (plan: Parameters<typeof formatPlanTitle>[0]) => string {
+  const { t } = useI18n();
+  return useCallback((plan) => formatPlanTitle(plan, t), [t]);
+}
+
 /** A tick, the lesson (opening it), and its time. */
-export function PlanLessonRow({ planId, lesson }: { planId: string; lesson: LearningPlanLesson }) {
+export function PlanLessonRow({
+  planId,
+  lesson,
+  showBook = false,
+}: {
+  planId: string;
+  lesson: LearningPlanLesson;
+  showBook?: boolean;
+}) {
   const { t } = useI18n();
   const styles = useStyles();
   const formatMinutes = useFormatMinutes();
@@ -162,6 +182,7 @@ export function PlanLessonRow({ planId, lesson }: { planId: string; lesson: Lear
         </Text>
         <Text style={styles.meta}>
           {[
+            showBook ? lesson.book_title : null,
             lesson.sub_chapter_title,
             t("plan.dayMinutes", { time: formatMinutes(lesson.estimated_minutes) }),
             lesson.done_source === "passed" ? t("plan.passed") : null,
@@ -190,6 +211,7 @@ export function PlanSchedule({
   const formatMinutes = useFormatMinutes();
   const [showEarlier, setShowEarlier] = useState(false);
   const thisWeek = weekDates(today)[0]!;
+  const showBook = spansBooks(days);
   const weeks = groupByWeek(days);
   const earlier = weeks.filter((week) => week.weekStart < thisWeek);
   const ahead = weeks.filter((week) => week.weekStart >= thisWeek);
@@ -215,11 +237,18 @@ export function PlanSchedule({
             </View>
             {day.lessons.map((lesson) =>
               planId ? (
-                <PlanLessonRow key={lesson.document_id} planId={planId} lesson={lesson} />
+                <PlanLessonRow
+                  key={lesson.document_id}
+                  planId={planId}
+                  lesson={lesson}
+                  showBook={showBook}
+                />
               ) : (
                 <Text key={lesson.document_id} style={styles.previewLesson}>
                   {lesson.title}
-                  <Text style={styles.meta}>{`  ${formatMinutes(lesson.estimated_minutes)}`}</Text>
+                  <Text style={styles.meta}>
+                    {`  ${showBook && lesson.book_title ? `${lesson.book_title} · ` : ""}${formatMinutes(lesson.estimated_minutes)}`}
+                  </Text>
                 </Text>
               ),
             )}
@@ -304,6 +333,7 @@ export function WeekStrip({ plan }: { plan: LearningPlan }) {
 export function TodaysPlanCard() {
   const { t, language } = useI18n();
   const styles = useStyles();
+  const planTitle = usePlanTitle();
   const active = useActivePlan();
   const plan = active.data?.plan;
   if (!plan) return null;
@@ -315,14 +345,19 @@ export function TodaysPlanCard() {
   return (
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
-        <LabelCaps>{`${t("plan.hubTitle")} · ${plan.book_title}`}</LabelCaps>
+        <LabelCaps>{`${t("plan.hubTitle")} · ${planTitle(plan)}`}</LabelCaps>
         <Pressable accessibilityRole="link" onPress={() => router.push("/plan")}>
           <Text style={styles.link}>{t("plan.hubOpen")}</Text>
         </Pressable>
       </View>
       {lessons.length > 0 ? (
         lessons.map((lesson) => (
-          <PlanLessonRow key={lesson.document_id} planId={plan.id} lesson={lesson} />
+          <PlanLessonRow
+            key={lesson.document_id}
+            planId={plan.id}
+            lesson={lesson}
+            showBook={plan.books.length > 1}
+          />
         ))
       ) : (
         <Text style={styles.hint}>
@@ -351,7 +386,7 @@ export function LessonPlanFooter({ documentId }: { documentId: string }) {
       <Pressable accessibilityRole="link" onPress={() => router.push("/plan")}>
         <Text style={styles.hint}>
           <Text style={styles.link}>{t("plan.inPlan")}</Text>
-          {` · ${plan.book_title}`}
+          {lesson.book_title ? ` · ${lesson.book_title}` : ""}
         </Text>
       </Pressable>
       <Pressable

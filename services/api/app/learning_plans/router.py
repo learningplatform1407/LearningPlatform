@@ -63,7 +63,7 @@ def read_active(
     """Today, and the active plan or null, caught up with the calendar first.
     The day comes along even without a plan: a new one starts from it."""
     return ActiveLearningPlanResponse(
-        today=clock.today, plan=get_active_plan(db, user.id, today=clock.today)
+        today=clock.today, plan=get_active_plan(db, user.id, now=clock.now, today=clock.today)
     )
 
 

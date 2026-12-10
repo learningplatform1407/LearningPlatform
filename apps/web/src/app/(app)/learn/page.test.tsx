@@ -556,6 +556,8 @@ describe("today's plan", () => {
   const lesson = {
     document_id: "d1",
     title: "Memory",
+    book_id: "b1",
+    book_title: "Psychology",
     sub_chapter_id: "s1",
     sub_chapter_title: "Cognition",
     estimated_minutes: 25,
@@ -564,8 +566,9 @@ describe("today's plan", () => {
   };
   const plan = {
     id: "p1",
-    book_id: "b1",
-    book_title: "Psychology",
+    name: null,
+    books: [{ id: "b1", title: "Psychology" }],
+    book_order: "parallel",
     sub_chapter_ids: ["s1"],
     start_date: TODAY,
     end_date: "2026-10-23",

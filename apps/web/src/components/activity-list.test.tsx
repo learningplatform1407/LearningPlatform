@@ -16,8 +16,7 @@ const base = {
   streak_days: null,
   opponent: null,
   opponent_score_percent: null,
-  book_id: null,
-  book_title: null,
+  book_titles: null,
   lesson_count: null,
 };
 
@@ -43,8 +42,7 @@ const events: ActivityEvent[] = [
     ...base,
     id: "e5",
     kind: "plan_completed",
-    book_id: "b1",
-    book_title: "Psychology",
+    book_titles: ["Psychology", "Biology"],
     lesson_count: 12,
   },
 ];
@@ -60,7 +58,9 @@ test("each kind reads as a sentence, with the name and lesson as links", () => {
   expect(items[2]).toHaveTextContent("Bea is on a 7-day streak");
   expect(items[3]).toHaveTextContent("Bea took on Cris in a challenge: 80% to 70%");
   expect(screen.getByRole("link", { name: "Cris" })).toHaveAttribute("href", "/profile/u3");
-  expect(items[4]).toHaveTextContent("Bea finished a study plan for Psychology: 12 lessons");
+  expect(items[4]).toHaveTextContent(
+    "Bea finished a study plan for Psychology and Biology: 12 lessons",
+  );
 });
 
 test("in Romanian, with Romanian numbers and plurals", () => {
@@ -75,6 +75,6 @@ test("in Romanian, with Romanian numbers and plurals", () => {
   expect(items[1]).toHaveTextContent("Bea a terminat un examen cu 87,5%");
   expect(items[2]).toHaveTextContent("Bea are o serie de 7 zile la rând");
   expect(items[4]).toHaveTextContent(
-    "Bea a terminat un plan de studiu pentru Psychology: 12 lecții",
+    "Bea a terminat un plan de studiu pentru Psychology și Biology: 12 lecții",
   );
 });

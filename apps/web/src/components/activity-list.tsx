@@ -1,7 +1,7 @@
 "use client";
 
 import type { ActivityEvent } from "@lp/contracts";
-import { formatPostDate } from "@lp/ui";
+import { formatBookList, formatPostDate } from "@lp/ui";
 import Link from "next/link";
 
 import { UserAvatar } from "@/components/user-avatar";
@@ -60,7 +60,7 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
     sentence = rich(
       t("social.activity.planCompleted", {
         count: event.lesson_count ?? 0,
-        book: event.book_title ?? "",
+        book: formatBookList(event.book_titles ?? [], t),
       }),
       { name },
     );
