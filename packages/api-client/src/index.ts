@@ -471,6 +471,18 @@ export interface ApiClientConfig {
   getAccessToken: () => Promise<string | null>;
 }
 
+/**
+ * The widths, in pixels, a page image may be requested at -- the API's own
+ * ladder (services/api/app/ink/service.py::PAGE_IMAGE_WIDTHS), which refuses
+ * anything off it. A client asks for the smallest step that covers the
+ * device pixels it is about to fill; the steps are close together because
+ * overshooting costs the client a bigger decoded bitmap for every page it
+ * has mounted, not just a few more bytes.
+ */
+export const PAGE_IMAGE_WIDTHS = [640, 960, 1280, 1600, 1920] as const;
+
+export type PageImageWidth = (typeof PAGE_IMAGE_WIDTHS)[number];
+
 export class ApiClientError extends Error {
   status: number;
   body: unknown;
@@ -549,6 +561,22 @@ export function createApiClient(config: ApiClientConfig) {
       }),
     getPageWords: (documentId: string, pageNumber: number) =>
       request<PageWords>(`/v1/documents/${documentId}/pages/${pageNumber}/words`),
+    /**
+     * Where one page of a lecture PDF is rendered as an image, at one of
+     * PAGE_IMAGE_WIDTHS.
+     *
+     * An address rather than a request, because an image view does the
+     * fetching: it caches what it loads by URL, which is the whole reason
+     * the width is a step off a ladder rather than the reader's exact zoom.
+     * The token to ask with comes from `authHeaders`.
+     */
+    pageImageUrl: (documentId: string, pageNumber: number, width: PageImageWidth) =>
+      `${config.baseUrl}/v1/documents/${documentId}/pages/${pageNumber}/image?width=${width}`,
+    /** The headers an image view needs to fetch a `pageImageUrl`. */
+    authHeaders: async (): Promise<Record<string, string>> => {
+      const token = await config.getAccessToken();
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    },
     getPageInk: (documentId: string, pageNumber: number) =>
       request<LessonPageInk>(`/v1/documents/${documentId}/pages/${pageNumber}/ink`),
     updatePageInk: (documentId: string, pageNumber: number, data: LessonPageInkUpdateRequest) =>

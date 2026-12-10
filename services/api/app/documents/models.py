@@ -56,8 +56,9 @@ class DocumentVersion(Base):
 
 
 class LecturePdf(Base):
-    """The lesson's reference-book PDF, rendered client-side (pdf.js on web,
-    react-native-pdf on mobile) and drawn on directly -- unlike
+    """The lesson's reference-book PDF, rendered by pdf.js on web and by this
+    API into page images for mobile (app/ink/service.py::get_page_image), and
+    drawn on directly -- unlike
     `DocumentVersion`, which holds the admin-authored lecture text that
     `extract_pdf` turns into blocks. One per document (enforced by the
     unique FK): attaching or replacing it is a full wipe-and-recreate, never

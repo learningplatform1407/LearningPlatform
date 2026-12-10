@@ -15,6 +15,8 @@ from typing import Literal, NotRequired, TypedDict
 
 import pymupdf
 
+from app.common.mupdf import mupdf_lock
+
 # A block's average font size needs to exceed the document's median body
 # size by this ratio, and be short enough, to count as a heading rather than
 # a paragraph that just happens to run a little large.
@@ -55,17 +57,40 @@ def validate_pdf(pdf_bytes: bytes) -> int:
     PDF is a reference document to render and draw on, not to read as
     blocks, so a scanned/image-only PDF (which `extract_pdf` rejects) is
     perfectly valid here. Returns the page count."""
+    # MuPDF is single-threaded in this process (app/common/mupdf.py), and an
+    # admin's upload can land while readers are rendering pages of another.
     try:
-        doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+        with mupdf_lock:
+            doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+            try:
+                page_count: int = doc.page_count
+            finally:
+                # Closed in here on purpose: freeing a document is itself
+                # MuPDF work, and leaving it to the garbage collector would
+                # do that work on whatever thread happens to trigger it,
+                # outside this lock.
+                doc.close()
     except Exception as exc:
         raise ExtractionError(f"Could not open PDF: {exc}") from exc
-    page_count: int = doc.page_count
     if page_count == 0:
         raise ExtractionError("PDF has no pages")
     return page_count
 
 
 def extract_pdf(pdf_bytes: bytes) -> list[ExtractedBlock]:
+    """Blocks for one PDF, under the process-wide MuPDF lock.
+
+    A thin wrapper so the lock covers the whole walk rather than one
+    statement of it: MuPDF is single-threaded here (app/common/mupdf.py), and
+    this runs at upload time, when readers may be rendering pages of other
+    lessons. An extraction is seconds of held lock, which is the trade --
+    uploads are rare and admin-only, a crash is neither.
+    """
+    with mupdf_lock:
+        return _extract_blocks(pdf_bytes)
+
+
+def _extract_blocks(pdf_bytes: bytes) -> list[ExtractedBlock]:
     try:
         doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
     except Exception as exc:

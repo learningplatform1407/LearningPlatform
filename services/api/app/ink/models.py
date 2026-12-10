@@ -15,8 +15,9 @@ class LessonPageInk(Base):
     page's word highlights), the same convention
     `NotebookEntry.strokes` already uses -- a PUT replaces the whole array,
     there's no per-stroke row. `page_number` is just an integer the client
-    supplies: pdf.js (web) and react-native-pdf (mobile) each own their own
-    page indexing/rendering, so the backend tracks no page metadata at all.
+    supplies -- the same 1-based page both clients label and both ask this API
+    to render or to read words from -- so the backend tracks no page metadata
+    beyond `lecture_pdfs.page_count`.
     """
 
     __tablename__ = "lesson_page_ink"
