@@ -197,6 +197,27 @@ the visible page range and which rung of the width ladder is wanted, both
 quantised, so it fires a handful of times a gesture rather than once a
 frame.
 
+The geometry lives in its own module and the gestures that call it do not,
+which raises a fair question: does a `"worklet"` directive survive being
+imported? It does, and it is worth knowing how to check rather than finding
+out on a device. Compile a file with the project's own preset and read the
+output:
+
+```js
+babel.transformSync(source, {
+  filename,
+  presets: [["babel-preset-expo", { jsxRuntime: "automatic" }]],
+  caller: { name: "metro", platform: "android", bundler: "metro", isDev: true },
+});
+```
+
+Each worklet appears as a `__workletHash` with its body and a `__closure`
+it destructures on the UI thread. For the pinch that closure begins
+`[zoomAbout, scale, tx, ty, layout, width, height]`, and inside the geometry
+module `zoomAbout`'s own closure is `[clampZoom, clampTransform]` -- so the
+chain holds worklet to worklet, across both module boundaries, down to
+`clampZoom` in pdf-zoom.ts.
+
 **Accessibility** cannot come from a canvas, so it is a sibling: one
 labelled, absolutely positioned node per visible page, inside a view
 carrying the same transform. It costs nothing per frame and stays where the
