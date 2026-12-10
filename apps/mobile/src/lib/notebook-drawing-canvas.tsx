@@ -8,7 +8,8 @@ import {
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from "react-native";
-import Svg, { Path, Polyline } from "react-native-svg";
+import { Canvas, Path } from "@shopify/react-native-skia";
+import Svg, { Polyline } from "react-native-svg";
 
 import { radii, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
@@ -351,35 +352,44 @@ export function DrawingCanvas({
               onResponderTerminationRequest: () => false,
             })}
       >
+        {/* Skia rather than react-native-svg, because an SVG surface does
+            not reliably paint itself: a resized one stays blank until
+            something else invalidates it, and remounting it on every size
+            change -- which is what `key` used to do in the lecture reader
+            -- turned out to leave a *fresh* surface blank too. Measured on
+            a Fold4: a page logging "37 strokes" showed none of them after a
+            zoom-out, and scrolling past pages with ink halved the frame
+            rate, 120fps to 60. Skia draws the same paths, from the same
+            strokePath string, into one canvas it repaints itself. */}
         {size.width > 0 && (
-          <Svg width={size.width} height={size.height}>
+          <Canvas style={{ width: size.width, height: size.height }}>
             {displayStrokes.map((stroke, index) => (
               <Path
                 key={index}
-                d={strokePath(stroke, size.width, size.height, xSpan)}
-                stroke={stroke.color}
+                path={strokePath(stroke, size.width, size.height, xSpan)}
+                color={stroke.color}
+                style="stroke"
                 strokeWidth={Math.max(1, stroke.width * unitWidth)}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
+                strokeCap="round"
+                strokeJoin="round"
               />
             ))}
             {drawingStroke && drawingStroke.length > 0 && (
               <Path
-                d={strokePath(
+                path={strokePath(
                   { color, width: strokeWidth, points: drawingStroke },
                   size.width,
                   size.height,
                   xSpan,
                 )}
-                stroke={color}
+                color={color}
+                style="stroke"
                 strokeWidth={Math.max(1, strokeWidth * unitWidth)}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
+                strokeCap="round"
+                strokeJoin="round"
               />
             )}
-          </Svg>
+          </Canvas>
         )}
       </View>
     </View>

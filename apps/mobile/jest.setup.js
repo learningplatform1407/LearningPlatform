@@ -27,3 +27,35 @@ jest.mock("expo-image", () => {
   Image.displayName = "Image";
   return { __esModule: true, Image };
 });
+
+// Skia draws the ink. Its native module has no Jest build and the package
+// ships no mock of its own, so the drawing elements become plain Views that
+// keep their props -- which is more useful than the real thing here: a test
+// can read back the exact path, colour and width a stroke was drawn with,
+// where a real canvas would only give pixels.
+jest.mock("@shopify/react-native-skia", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  // A default testID per element -- overridden by a real one, since the
+  // component's own props come last -- so a test can ask for "the paths"
+  // without reaching into the element tree.
+  const element = (name) => {
+    const Component = (props) =>
+      React.createElement(View, { testID: `skia-${name.toLowerCase()}`, ...props });
+    Component.displayName = name;
+    return Component;
+  };
+  return {
+    __esModule: true,
+    Canvas: element("Canvas"),
+    Group: element("Group"),
+    Path: element("Path"),
+    Rect: element("Rect"),
+    Image: element("SkiaImage"),
+    Skia: {
+      Path: { MakeFromSVGString: (svg) => ({ svg }) },
+      Data: { fromBytes: (bytes) => ({ bytes }) },
+      Image: { MakeFromEncoded: (data) => ({ data, width: () => 0, height: () => 0 }) },
+    },
+  };
+});
