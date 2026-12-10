@@ -68,10 +68,9 @@ jest.mock("@/lib/supabase", () => ({
   supabase: { storage: { from: () => ({ createSignedUrl: mockCreateSignedUrl }) } },
 }));
 
-// PdfLessonView drives react-native-pdf (native view, no Jest build) --
+// PdfLessonView draws page images and owns a native pinch gesture --
 // stubbed here so these tests can verify the screen's mode toggle wiring
-// (which component renders, with which props) without exercising real PDF
-// rendering at all.
+// (which component renders, with which props) without drawing a page.
 jest.mock("@/lib/pdf-lesson-view", () => {
   // jest.mock()'s factory is hoisted above the module's imports and may not
   // reference an out-of-scope variable, so a top-level `import { Text }`
@@ -82,17 +81,13 @@ jest.mock("@/lib/pdf-lesson-view", () => {
   return {
     PdfLessonView: ({
       documentId,
-      storagePath,
       tool,
     }: {
       documentId: string;
-      storagePath: string;
       tool: { type: string; color?: string } | null;
     }) => (
       <>
-        <Text testID="pdf-lesson-view">
-          {documentId}:{storagePath}
-        </Text>
+        <Text testID="pdf-lesson-view">{documentId}</Text>
         <Text testID="pdf-tool">{tool ? `${tool.type}:${tool.color ?? ""}` : "none"}</Text>
       </>
     ),
@@ -104,6 +99,22 @@ let mockTabParam: string | undefined;
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), back: jest.fn(), navigate: jest.fn(), canGoBack: jest.fn() },
   useLocalSearchParams: () => ({ id: "d1", tab: mockTabParam }),
+  // The screen sets its own options -- it stands iOS's back-swipe down while
+  // a tool is in hand -- and there is no navigator here to receive them, so
+  // the mock renders them where a test can read them.
+  Stack: {
+    Screen: ({ options }: { options: { gestureEnabled?: boolean } }) => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { Text } = require("react-native");
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const React = require("react");
+      return React.createElement(
+        Text,
+        { testID: "screen-gesture-enabled" },
+        String(options.gestureEnabled),
+      );
+    },
+  },
 }));
 
 function renderScreen() {
@@ -252,7 +263,7 @@ test("switching to PDF mode renders the lecture PDF and hides the text content",
 
   fireEvent.press(pdfToggle);
 
-  expect(await screen.findByText("d1:lectures/book.pdf")).toBeTruthy();
+  expect(await screen.findByTestId("pdf-lesson-view")).toBeTruthy();
   expect(screen.queryByText("Hello world")).toBeNull();
 
   fireEvent.press(screen.getByText("Text"));
@@ -1740,6 +1751,26 @@ test("in the PDF view the same tools are in the tool notch, plus the pen", async
   expect(screen.getByTestId("pdf-tool").props.children).toBe("eraser:");
 });
 
+test("iOS's back-swipe stands down while a tool is in hand", async () => {
+  // The ink canvas covers the page's left writing margin, which is where
+  // that gesture lives, and a native recogniser beats a JS responder: a
+  // stroke started there was cancelled and discarded, so drawing only
+  // worked if the first movement was vertical.
+  mockGetDocument.mockResolvedValue(documentWithPdf());
+
+  renderScreen();
+  await screen.findByText("Hello world");
+  expect(screen.getByTestId("screen-gesture-enabled").props.children).toBe("true");
+
+  fireEvent.press(screen.getByText("PDF"));
+  fireEvent.press(await screen.findByLabelText("Pen"));
+  expect(screen.getByTestId("screen-gesture-enabled").props.children).toBe("false");
+
+  // Put it down and the swipe is back.
+  fireEvent.press(screen.getByLabelText("Pen"));
+  expect(screen.getByTestId("screen-gesture-enabled").props.children).toBe("true");
+});
+
 test("the contents show the whole chapter: its title, each sub-chapter, and every lesson", async () => {
   mockGetDocument.mockResolvedValue({
     ...readyDocumentWithParagraph("Hello world"),
@@ -1820,7 +1851,7 @@ test("the tool notch stays reachable with the pen in hand", async () => {
   renderScreen();
   await screen.findByText("Hello world");
   fireEvent.press(screen.getByText("PDF"));
-  await screen.findByText("d1:lectures/book.pdf");
+  await screen.findByTestId("pdf-lesson-view");
 
   // The pen adds its three nib sizes, which is what tipped it over.
   fireEvent.press(screen.getByLabelText("Pen"));

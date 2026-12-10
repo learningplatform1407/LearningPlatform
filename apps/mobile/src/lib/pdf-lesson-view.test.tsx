@@ -1,6 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { PixelRatio } from "react-native";
+import type { PinchGestureHandler, TapGestureHandler } from "react-native-gesture-handler";
+import { GestureHandlerRootView, State } from "react-native-gesture-handler";
+import {
+  createGestureController,
+  fireGestureHandler,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
 
+import { SPACER_CHUNK } from "./pdf-zoom";
 import {
   lettersOfWords,
   PdfLessonView,
@@ -12,23 +21,19 @@ import {
 const mockGetPageInk = jest.fn();
 const mockGetPageWords = jest.fn();
 const mockUpdatePageInk = jest.fn();
+const mockAuthHeaders = jest.fn();
 
 jest.mock("@/lib/api-client", () => ({
   getApiClient: () => ({
     getPageInk: mockGetPageInk,
     getPageWords: mockGetPageWords,
     updatePageInk: mockUpdatePageInk,
+    // The page images are fetched by the image view rather than by the
+    // client, so what it hands over is an address and a header.
+    pageImageUrl: (documentId: string, page: number, width: number) =>
+      `http://api.test/v1/documents/${documentId}/pages/${page}/image?width=${width}`,
+    authHeaders: mockAuthHeaders,
   }),
-}));
-
-jest.mock("@/lib/supabase", () => ({
-  supabase: {
-    storage: {
-      from: () => ({
-        createSignedUrl: () => Promise.resolve({ data: { signedUrl: "https://x/a.pdf" } }),
-      }),
-    },
-  },
 }));
 
 // "Hello world" on one line, "Next" on the line below.
@@ -38,23 +43,27 @@ const WORDS = [
   { text: "Next", box: [0.1, 0.2, 0.25, 0.24] as [number, number, number, number], line: 2 },
 ];
 
-function renderView(tool: PdfTool) {
+type ViewProps = Partial<Parameters<typeof PdfLessonView>[0]>;
+
+function renderView(tool: PdfTool, props: ViewProps = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={queryClient}>
-      <PdfLessonView
-        documentId="d1"
-        storagePath="lectures/a.pdf"
-        pageCount={3}
-        tool={tool}
-        viewportTop={0}
-      />
-    </QueryClientProvider>,
+  // The root view is not decoration: a GestureDetector outside one throws,
+  // because nothing below it would ever be offered a gesture. The app mounts
+  // it once, in src/app/_layout.tsx.
+  const tree = (withTool: PdfTool) => (
+    <GestureHandlerRootView>
+      <QueryClientProvider client={queryClient}>
+        <PdfLessonView documentId="d1" pageCount={3} tool={withTool} viewportTop={0} {...props} />
+      </QueryClientProvider>
+    </GestureHandlerRootView>
   );
+  const result = render(tree(tool));
+  return { ...result, setTool: (next: PdfTool) => result.rerender(tree(next)) };
 }
 
 /**
- * Lays the column out at `width`, which is what gives the pages a size.
+ * Lays the column out at `width`, which is what gives the pages a size, and
+ * waits for the token the page images are fetched with.
  *
  * `top` is where the column sits inside the lesson's scroll content -- below
  * its header, title and dots in the real screen. Left at 0 it hides any
@@ -65,9 +74,66 @@ async function layOutColumn(width = 300, top = 0) {
   fireEvent(await screen.findByTestId("pdf-column"), "layout", {
     nativeEvent: { layout: { x: 0, y: top, width, height: 1000 } },
   });
+  // Whichever pages are near the one being read -- not page 1, which is not
+  // drawn at all when the reader is further down the book.
+  await waitFor(() => expect(screen.getAllByTestId(/^pdf-page-image-\d+$/)).not.toHaveLength(0));
+}
+
+/** The address a page's image was asked for at. */
+function imageUrl(testID: string): string {
+  return screen.getByTestId(testID).props.source.uri;
+}
+
+/** One flat style object from whatever nesting a style prop arrived in. */
+function flatten(style: unknown): Record<string, number> {
+  return Object.assign({}, ...[style].flat(5).filter(Boolean));
+}
+
+/** The stand-in space under one testID, which is several views so that none
+ * of them is taller than a platform will draw. */
+function spacerHeight(testID: string): number {
+  return screen
+    .queryAllByTestId(testID)
+    .reduce((total, piece) => total + (flatten(piece.props.style).height ?? 0), 0);
+}
+
+/**
+ * A pinch, as the gesture handler reports one: a scale and the midpoint
+ * between the fingers, in the column's own coordinates. Nothing here counts
+ * touches, which is the point -- that is what the library is for.
+ */
+function pinch(scale: number, focal: { x: number; y: number } = { x: 0, y: 0 }) {
+  const at = { focalX: focal.x, focalY: focal.y };
+  act(() =>
+    fireGestureHandler<PinchGestureHandler>(getByGestureTestId("pdf-pinch"), [
+      { state: State.BEGAN, scale: 1, ...at },
+      // Activation is a state change, so it arrives as onStart; the frame
+      // after it is the first update, and that is where the anchor is taken.
+      { state: State.ACTIVE, scale: 1, ...at },
+      { state: State.ACTIVE, scale, ...at },
+      { state: State.END, scale, ...at },
+    ]),
+  );
+}
+
+/** A double tap at a point in the column's own coordinates. */
+function doubleTap(at: { x: number; y: number }) {
+  act(() =>
+    fireGestureHandler<TapGestureHandler>(getByGestureTestId("pdf-double-tap"), [
+      { state: State.BEGAN, x: at.x, y: at.y },
+      { state: State.ACTIVE, x: at.x, y: at.y },
+      { state: State.END, x: at.x, y: at.y },
+    ]),
+  );
 }
 
 beforeEach(() => {
+  // The reader logs one line per committed zoom in dev, which is noise here.
+  jest.spyOn(console, "log").mockImplementation(() => {});
+  // A phone: a 220pt page at three device pixels each is 660 across, so the
+  // fit-width rung of the ladder is 960, and zooming to 2x reaches for 1600.
+  jest.spyOn(PixelRatio, "get").mockReturnValue(3);
+  mockAuthHeaders.mockReset().mockResolvedValue({ Authorization: "Bearer test-token" });
   mockGetPageInk.mockReset().mockResolvedValue({ strokes: [], highlights: [] });
   mockGetPageWords.mockReset().mockResolvedValue({ words: WORDS });
   mockUpdatePageInk
@@ -101,36 +167,171 @@ test("each word splits into letters, by their typical widths, ending where the w
   expect(letters[10]!.line).toBe(2);
 });
 
-test("every page is its own card, and only the first renders before it has loaded", async () => {
-  renderView(null);
-  fireEvent(await screen.findByTestId("pdf-column"), "layout", {
-    nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 1000 } },
+describe("drawing the pages", () => {
+  test("every page is its own card, and the ones near it are drawn", async () => {
+    renderView(null);
+    await layOutColumn(300);
+
+    expect(screen.getByTestId("pdf-page-1")).toBeTruthy();
+    expect(screen.getByTestId("pdf-page-3")).toBeTruthy();
+    // Three pages, all within the window around the one being read.
+    expect(screen.getByTestId("pdf-page-image-2")).toBeTruthy();
+    expect(screen.getByTestId("pdf-page-image-3")).toBeTruthy();
   });
 
-  expect(screen.getByTestId("pdf-page-1")).toBeTruthy();
-  expect(screen.getByTestId("pdf-page-3")).toBeTruthy();
-  // Page 1 fills the download cache the others then read from.
-  expect(screen.getAllByTestId("mock-pdf")).toHaveLength(1);
+  test("a page is asked for by page number, at a width off the API's ladder", async () => {
+    renderView(null);
+    await layOutColumn(300);
+
+    expect(imageUrl("pdf-page-image-fit-1")).toBe(
+      "http://api.test/v1/documents/d1/pages/1/image?width=960",
+    );
+    expect(imageUrl("pdf-page-image-fit-2")).toContain("/pages/2/image?width=960");
+  });
+
+  test("nothing is fetched before the token to fetch it with has arrived", async () => {
+    let handOverToken = (_headers: Record<string, string>) => {};
+    mockAuthHeaders.mockReturnValue(
+      new Promise<Record<string, string>>((resolve) => {
+        handOverToken = resolve;
+      }),
+    );
+    renderView(null);
+    fireEvent(await screen.findByTestId("pdf-column"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 1000 } },
+    });
+
+    // An image fetched without one would 401, and a 401 is cached as a
+    // broken image; so the page waits and says it is loading.
+    expect(screen.queryByTestId("pdf-page-image-1")).toBeNull();
+    expect(screen.getByText("Loading PDF...")).toBeTruthy();
+
+    await act(async () => handOverToken({ Authorization: "Bearer test-token" }));
+
+    expect(await screen.findByTestId("pdf-page-image-1")).toBeTruthy();
+  });
+
+  test("the column takes its shape from the page that loaded, not from A4", async () => {
+    renderView(null);
+    await layOutColumn(300);
+    const height = (page: number) =>
+      Object.assign({}, ...[screen.getByTestId(`pdf-page-${page}`).props.style].flat(5)).height;
+
+    // A4 until a page says otherwise: 220 * 1.414.
+    expect(height(1)).toBeCloseTo(311.08, 1);
+
+    // A landscape page, as the image view reports it on load.
+    act(() =>
+      fireEvent(screen.getByTestId("pdf-page-image-fit-1"), "load", {
+        source: { width: 960, height: 480 },
+      }),
+    );
+
+    expect(height(1)).toBe(110); // 220 * 0.5
+  });
+
+  test("pages nobody is near are stand-in space, not four hundred cards", async () => {
+    // View count is what Android pays for on every traversal, so everything
+    // outside the window is the space it takes and nothing else -- cut into
+    // pieces no taller than a platform will draw (SPACER_CHUNK).
+    renderView(null, { pageCount: 20 });
+    await layOutColumn(300);
+
+    // Reading page 1, so there is nothing above and 17 pages below: at a
+    // 220pt page on a 300pt column, a stride is 311.08 + 18.
+    expect(screen.queryAllByTestId("pdf-pages-before")).toHaveLength(0);
+    expect(screen.queryByTestId("pdf-page-row-12")).toBeNull();
+    expect(spacerHeight("pdf-pages-after")).toBeCloseTo(17 * (220 * 1.414 + 18), 1);
+    // And none of those pieces is one enormous view.
+    for (const piece of screen.getAllByTestId("pdf-pages-after")) {
+      expect(flatten(piece.props.style).height).toBeLessThanOrEqual(SPACER_CHUNK);
+    }
+  });
+
+  test("the stand-in space keeps every page where the arithmetic says it is", async () => {
+    // The column's height has to be the same as if every page were mounted,
+    // or the scroll offset would stop meaning the page it means.
+    renderView(null, { pageCount: 20, viewportTop: 9 * (220 * 1.414 + 18) });
+    await layOutColumn(300);
+    const stride = 220 * 1.414 + 18;
+
+    // Reading page 10 (index 9), so pages 8-12 are mounted: seven stand in
+    // above, eight below, and each mounted row carries its own gap -- so the
+    // two spacers plus five strides are exactly the twenty-page column.
+    expect(spacerHeight("pdf-pages-before")).toBeCloseTo(7 * stride, 1);
+    expect(spacerHeight("pdf-pages-after")).toBeCloseTo(8 * stride, 1);
+    expect(flatten(screen.getByTestId("pdf-page-row-10").props.style).marginBottom).toBeCloseTo(
+      18,
+      6,
+    );
+    expect(7 * stride + 5 * stride + 8 * stride).toBeCloseTo(20 * stride, 6);
+  });
+
+  test("a page with nothing drawn on it mounts no drawing canvas", async () => {
+    // One canvas is one native drawing surface the size of a page, and most
+    // pages of most books have nothing on them.
+    renderView(null);
+    await layOutColumn(300);
+
+    expect(screen.queryAllByLabelText("Drawing canvas")).toHaveLength(0);
+  });
+
+  test("a page with ink on it does mount one, tool or no tool", async () => {
+    mockGetPageInk.mockResolvedValue({
+      strokes: [{ color: "#1D1F23", width: 0.006, points: [{ x: 0.2, y: 0.2 }] }],
+      highlights: [],
+    });
+    renderView(null);
+    await layOutColumn(300);
+
+    expect(await screen.findAllByLabelText("Drawing canvas")).not.toHaveLength(0);
+  });
+
+  test("the shape comes from the first page that loads, whichever page that is", async () => {
+    // Only the pages around the reader are mounted, so a reader who arrives
+    // anywhere but the top never mounts page 1 -- and keying the column's
+    // shape to page 1 would lay a whole book out as A4.
+    renderView(null);
+    await layOutColumn(300);
+    const height = (page: number) =>
+      Object.assign({}, ...[screen.getByTestId(`pdf-page-${page}`).props.style].flat(5)).height;
+
+    act(() =>
+      fireEvent(screen.getByTestId("pdf-page-image-fit-2"), "load", {
+        source: { width: 1280, height: 640 },
+      }),
+    );
+
+    expect(height(1)).toBe(110); // 220 * 0.5, from page 2's size
+
+    // And the first size to arrive wins: a later page of a different shape
+    // must not re-lay out the column under the reader.
+    act(() =>
+      fireEvent(screen.getByTestId("pdf-page-image-fit-3"), "load", {
+        source: { width: 1000, height: 3000 },
+      }),
+    );
+
+    expect(height(1)).toBe(110);
+  });
+
+  test("one page failing to load does not take the lesson down with it", async () => {
+    renderView(null);
+    await layOutColumn(300);
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    act(() => fireEvent(screen.getByTestId("pdf-page-image-fit-2"), "error", { error: "404" }));
+
+    expect(screen.queryByTestId("pdf-page-image-fit-2")).toBeNull();
+    expect(screen.getByTestId("pdf-page-image-fit-1")).toBeTruthy();
+    expect(screen.getByTestId("pdf-page-image-fit-3")).toBeTruthy();
+  });
 });
 
 test("with a marker up, press and hold, then drag, saves a highlight letter by letter", async () => {
   const onMarkingChange = jest.fn();
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={queryClient}>
-      <PdfLessonView
-        documentId="d1"
-        storagePath="lectures/a.pdf"
-        pageCount={3}
-        tool={{ type: "highlight", color: "blue" }}
-        viewportTop={0}
-        onMarkingChange={onMarkingChange}
-      />
-    </QueryClientProvider>,
-  );
-  fireEvent(await screen.findByTestId("pdf-column"), "layout", {
-    nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 1000 } },
-  });
+  renderView({ type: "highlight", color: "blue" }, { onMarkingChange });
+  await layOutColumn(300);
   await waitFor(() => expect(mockGetPageWords).toHaveBeenCalledWith("d1", 1));
   // Letters exist once the page's words have arrived.
   await act(() => mockGetPageWords.mock.results[0]!.value);
@@ -167,9 +368,7 @@ test("with a marker up, press and hold, then drag, saves a highlight letter by l
 
 test("a quick swipe on a page is a scroll, not a mark", async () => {
   renderView({ type: "highlight", color: "blue" });
-  fireEvent(await screen.findByTestId("pdf-column"), "layout", {
-    nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 1000 } },
-  });
+  await layOutColumn(300);
   await waitFor(() => expect(mockGetPageWords).toHaveBeenCalledWith("d1", 1));
   const layer = await screen.findByTestId("pdf-mark-layer-1");
 
@@ -201,22 +400,18 @@ describe("writing margins", () => {
 
     // 18% of the page each side, rounded to whole points, with the page
     // taking the rest -- so the three add up to the column exactly and no
-    // page overflows it. There is no toggle here: a page's size changing at
-    // the tap of a button crashed AndroidPdfViewer's render thread, so the
-    // margins are simply always there (see MARGIN_FRACTION).
+    // page overflows it.
     const { page, row } = widths();
     expect(row).toBe(300);
     expect(page).toBe(220); // 300 - 2 * round(300 * 0.18 / 1.36)
     expect(page + 2 * 40).toBe(300);
   });
 
-  test("the page keeps that size for the life of the screen", async () => {
+  test("picking up the pen tints the margins without resizing anything", async () => {
     renderView({ type: "pen", color: "#1D1F23", size: "medium" });
     await layOutColumn(300);
     const before = widths();
 
-    // Picking up and putting down the pen tints the margins, and must not
-    // resize anything: a resize is what the native renderer cannot survive.
     await act(() => mockGetPageInk.mock.results[0]!.value);
     expect(widths()).toEqual(before);
   });
@@ -304,135 +499,287 @@ describe("writing margins", () => {
 });
 
 describe("pinch to zoom", () => {
-  /** The box a page is laid out in, and the size its image is rendered at. */
-  function sizes(page = 1) {
-    const flatten = (style: unknown): Record<string, number> =>
-      Object.assign({}, ...[style].flat(5).filter(Boolean));
-    const row = flatten(screen.getByTestId(`pdf-page-row-${page}`).props.style);
-    const image = flatten(screen.getByTestId(`pdf-page-image-${page}`).props.style);
-    const transform = image.transform as unknown as { scale?: number }[] | undefined;
-    return { row: row.width, image: image.width, scale: transform?.[0]?.scale };
-  }
-
-  function touches(...xs: number[]) {
-    return { nativeEvent: { touches: xs.map((pageX) => ({ pageX, pageY: 100 })) } };
-  }
-
-  /**
-   * Drives the pinch through the responder props directly, rather than
-   * through fireEvent: the handlers live on a ScrollView, which the testing
-   * library treats specially and whose "responderGrant" it answers by
-   * calling onStartShouldSetResponder with no event at all. act() is what
-   * fireEvent would otherwise have done for us.
-   */
-  function pinchTo(from: [number, number], to: [number, number]) {
-    const surface = pinchSurface();
-    act(() => {
-      surface.props.onResponderGrant(touches(...from));
-      surface.props.onResponderMove(touches(...to));
-      surface.props.onResponderRelease(touches(...to));
-    });
-  }
-
-  /** The surface that claims a pinch: the horizontal pan around the pages. */
-  function pinchSurface() {
-    return screen.getByTestId("pdf-pan");
+  /** The row's width: the page and its margins, at this zoom. */
+  function rowWidth(page = 1): number {
+    const style = Object.assign(
+      {},
+      ...[screen.getByTestId(`pdf-page-row-${page}`).props.style].flat(5).filter(Boolean),
+    );
+    return style.width;
   }
 
   test("two fingers spreading zoom the page, and it commits when they lift", async () => {
     renderView(null);
     await layOutColumn(300);
-    expect(sizes().row).toBe(300);
+    expect(rowWidth()).toBe(300);
 
-    pinchTo([100, 200], [50, 250]); // 100pt apart, then 200pt: twice
+    pinch(2);
 
-    expect(sizes().row).toBe(600);
+    expect(rowWidth()).toBe(600);
   });
 
-  test("the page image is never resized, however far it is zoomed", async () => {
-    // The whole reason zoom is a transform: resizing a <Pdf> is what crashes
-    // AndroidPdfViewer's render thread (docs ink §6.2.1).
+  test("the page is laid out larger -- and asks for a sharper image to fill it", async () => {
+    // The whole point of rendering pages server-side: zooming in fetches
+    // more pixels rather than magnifying the ones already on screen.
     renderView(null);
     await layOutColumn(300);
-    const atFit = sizes();
-    expect(atFit.image).toBe(220);
-    expect(atFit.scale).toBe(1);
+    expect(screen.queryByTestId("pdf-page-image-sharp-1")).toBeNull();
 
-    pinchTo([100, 200], [0, 300]);
+    pinch(2);
 
-    const zoomed = sizes();
-    expect(zoomed.image).toBe(220); // rendered size: unchanged
-    expect(zoomed.scale).toBe(3); // scaled into its box instead
-    expect(zoomed.row).toBe(900);
+    expect(imageUrl("pdf-page-image-sharp-1")).toContain("width=1600");
+    // The fit-width image stays up until the sharper one has loaded, so the
+    // page sharpens instead of blinking.
+    expect(imageUrl("pdf-page-image-fit-1")).toContain("width=960");
+    act(() =>
+      fireEvent(screen.getByTestId("pdf-page-image-sharp-1"), "load", {
+        source: { width: 1600, height: 2262 },
+      }),
+    );
+    expect(screen.queryByTestId("pdf-page-image-fit-1")).toBeNull();
+  });
+
+  test("a double tap zooms in, and the next one returns to fit-width", async () => {
+    // Pinching back out is fiddly by nature: Android's scale detector gives
+    // up once the fingers are within about 27mm, and halving a zoom means
+    // halving the span. A tap is the way out, and it goes through the same
+    // commit path as a pinch.
+    const onZoomCommit = jest.fn();
+    renderView(null, { pageCount: 20, viewportTop: 800, readViewportTop: () => 800, onZoomCommit });
+    await layOutColumn(300);
+    expect(rowWidth()).toBe(300);
+
+    doubleTap({ x: 0, y: 1000 });
+
+    expect(rowWidth()).toBe(600);
+    // Anchored where the tap landed: content 1000 doubles to 2000 and has to
+    // stay 200 below the top of the viewport.
+    expect(onZoomCommit).toHaveBeenLastCalledWith(1800);
+
+    doubleTap({ x: 0, y: 1500 });
+
+    expect(rowWidth()).toBe(300);
+  });
+
+  test("a zoomed page drops its shadow and rounded corners", async () => {
+    // Android redraws both for every visible card on every frame that moves
+    // it, and past 1.5x the page's edges are off the screen, so there is
+    // nothing there to see.
+    renderView(null);
+    await layOutColumn(300);
+    expect(flatten(screen.getByTestId("pdf-page-1").props.style).elevation).toBe(12);
+
+    pinch(2);
+
+    const style = flatten(screen.getByTestId("pdf-page-1").props.style);
+    expect(style.elevation).toBe(0);
+    expect(style.borderRadius).toBe(0);
   });
 
   test("it does not zoom past three times, however hard you pull", async () => {
     renderView(null);
     await layOutColumn(300);
 
-    pinchTo([140, 160], [0, 1000]); // 20pt apart, then 1000pt: fifty times
+    pinch(50);
 
-    expect(sizes().scale).toBe(3);
-  });
-
-  test("one finger is a scroll, not a pinch", async () => {
-    renderView(null);
-    await layOutColumn(300);
-    const surface = pinchSurface();
-
-    expect(surface.props.onStartShouldSetResponder(touches(100))).toBe(false);
-    expect(surface.props.onStartShouldSetResponder(touches(100, 200))).toBe(true);
+    expect(rowWidth()).toBe(900);
   });
 
   test("with a tool in hand the touch belongs to the tool", async () => {
     // Same rule the pen already follows: put it down to scroll -- and now,
-    // to zoom. It is also what keeps the pinch clear of the drawing
-    // responder entirely.
+    // to zoom.
     renderView({ type: "pen", color: "#1D1F23", size: "medium" });
     await layOutColumn(300);
 
-    expect(pinchSurface().props.onStartShouldSetResponder(touches(100, 200))).toBe(false);
+    pinch(2);
+
+    expect(rowWidth()).toBe(300);
   });
 
   test("the lesson is told to stop scrolling while a pinch is under way", async () => {
     const onZoomingChange = jest.fn();
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <PdfLessonView
-          documentId="d1"
-          storagePath="lectures/a.pdf"
-          pageCount={3}
-          tool={null}
-          viewportTop={0}
-          onZoomingChange={onZoomingChange}
-        />
-      </QueryClientProvider>,
-    );
+    renderView(null, { onZoomingChange });
     await layOutColumn(300);
 
-    const surface = pinchSurface();
-    act(() => surface.props.onResponderGrant(touches(100, 200)));
-    expect(onZoomingChange).toHaveBeenLastCalledWith(true);
+    pinch(1.4);
 
-    act(() => surface.props.onResponderRelease(touches(100, 200)));
+    // Locked as the fingers go down, unlocked as they lift -- in that order.
+    expect(onZoomingChange.mock.calls[0]).toEqual([true]);
     expect(onZoomingChange).toHaveBeenLastCalledWith(false);
+  });
+
+  test("a pinch the system takes away still unlocks the lesson", async () => {
+    // The iOS crash was in this path: a gesture that ends without a release.
+    const onZoomingChange = jest.fn();
+    const onZoomCommit = jest.fn();
+    renderView(null, { onZoomingChange, onZoomCommit });
+    await layOutColumn(300);
+
+    act(() =>
+      fireGestureHandler<PinchGestureHandler>(getByGestureTestId("pdf-pinch"), [
+        { state: State.BEGAN, scale: 1 },
+        { state: State.ACTIVE, scale: 2 },
+        { state: State.CANCELLED, scale: 2 },
+      ]),
+    );
+
+    expect(onZoomingChange).toHaveBeenLastCalledWith(false);
+    // Nothing committed, and the layout is back where it started.
+    expect(onZoomCommit).not.toHaveBeenCalled();
+    expect(rowWidth()).toBe(300);
+  });
+
+  /** The style on the container every page sits in, while a pinch is live. */
+  function pagesStyle(): Record<string, unknown> {
+    return Object.assign(
+      {},
+      ...[screen.getByTestId("pdf-pages").props.style].flat(5).filter(Boolean),
+    );
+  }
+
+  test("the live zoom is anchored at the fingers, not at the column's corner", async () => {
+    // The reported bug: the page used to grow out of the top-left corner
+    // while the fingers were still down, so it slid away from under them.
+    renderView(null, { pageCount: 20 });
+    await layOutColumn(300);
+    const pinching = createGestureController(getByGestureTestId("pdf-pinch"));
+
+    act(() => {
+      pinching.begin({ scale: 1, focalX: 150, focalY: 900 });
+      pinching.activate({ scale: 1, focalX: 150, focalY: 900 });
+      pinching.update({ scale: 2, focalX: 150, focalY: 900 });
+    });
+
+    expect(pagesStyle().transform).toEqual([{ scale: 2 }]);
+    expect(pagesStyle().transformOrigin).toEqual([150, 900, 0]);
+  });
+
+  test("a frame of a pinch re-renders no pages", async () => {
+    renderView(null, { pageCount: 20 });
+    await layOutColumn(300);
+    // A handler on a page's own image: its identity changes if that page
+    // re-rendered.
+    const before = screen.getByTestId("pdf-page-image-fit-1").props.onLoad;
+    const pinching = createGestureController(getByGestureTestId("pdf-pinch"));
+
+    act(() => {
+      pinching.begin({ scale: 1, focalX: 0, focalY: 0 });
+      pinching.activate({ scale: 1, focalX: 0, focalY: 0 });
+      pinching.update({ scale: 1.5, focalX: 0, focalY: 400 });
+    });
+
+    // The live factor arrived...
+    expect(pagesStyle().transform).toEqual([{ scale: 1.5 }]);
+    // ...and not one page re-rendered for it. Every prop a page is given is
+    // stable, so `memo` holds; five pages re-rendering sixty times a second
+    // is the whole frame budget, and it is what made the pinch lag.
+    expect(screen.getByTestId("pdf-page-image-fit-1").props.onLoad).toBe(before);
+  });
+
+  test("the anchor is the first midpoint reported, not the first finger down", async () => {
+    // Android's begin event carries the position of whichever finger landed
+    // first rather than the midpoint between them -- which is what used to
+    // scale the page about a corner. The anchor comes from the first update,
+    // and the fingers drifting after that does not move it.
+    const onZoomCommit = jest.fn();
+    renderView(null, { pageCount: 20, viewportTop: 800, onZoomCommit });
+    await layOutColumn(300);
+    const pinching = createGestureController(getByGestureTestId("pdf-pinch"));
+
+    act(() => {
+      pinching.begin({ scale: 1, focalX: 0, focalY: 0 }); // the corner: ignored
+      pinching.activate({ scale: 1, focalX: 0, focalY: 0 });
+      pinching.update({ scale: 1.2, focalX: 0, focalY: 900 }); // the real midpoint
+      pinching.update({ scale: 2, focalX: 0, focalY: 1500 }); // drift: ignored
+      pinching.end({ scale: 2, focalX: 0, focalY: 1500 });
+    });
+
+    // Anchored on 900, which doubles to 1800 and has to stay 100 below the
+    // top of the viewport: 1700. Neither the corner nor the drift gets a say.
+    expect(onZoomCommit).toHaveBeenCalledWith(1700);
+    // And the transform is handed back in the same render that commits it.
+    expect(pagesStyle().transform).toBeUndefined();
+  });
+
+  test("with a tool in hand the sideways pan stands down as well", async () => {
+    // The pinch is already off with a tool up; this is the other half of the
+    // same rule. Without it, a sideways stroke on a zoomed page was taken by
+    // the pan and the stroke discarded -- so drawing only worked vertically.
+    const view = renderView(null);
+    await layOutColumn(300);
+    pinch(2);
+    expect(screen.getByTestId("pdf-pan").props.scrollEnabled).toBe(true);
+
+    view.setTool({ type: "pen", color: "#1D1F23", size: "medium" });
+
+    expect(screen.getByTestId("pdf-pan").props.scrollEnabled).toBe(false);
   });
 
   test("panning sideways is only offered once a page is wider than the column", async () => {
     renderView(null);
     await layOutColumn(300);
-    expect(pinchSurface().props.scrollEnabled).toBe(false);
+    expect(screen.getByTestId("pdf-pan").props.scrollEnabled).toBe(false);
 
-    pinchTo([100, 200], [50, 250]);
+    pinch(2);
 
-    expect(pinchSurface().props.scrollEnabled).toBe(true);
+    expect(screen.getByTestId("pdf-pan").props.scrollEnabled).toBe(true);
+  });
+});
+
+describe("where a zoom leaves the reader", () => {
+  test("the content under the fingers stays under the fingers", async () => {
+    const onZoomCommit = jest.fn();
+    renderView(null, { viewportTop: 2000, onZoomCommit, pageCount: 20 });
+    await layOutColumn(300);
+
+    // Fingers 400pt below the top of the viewport, so on content 2400.
+    pinch(2, { x: 0, y: 2400 });
+
+    // That content moves to 4800, and has to stay 400 below the top.
+    expect(onZoomCommit).toHaveBeenCalledWith(4400);
+  });
+
+  test("it commits from where the reader is, not from the lesson's throttled copy", async () => {
+    // The lesson only re-reads its scroll offset every 200pt, because that
+    // decides which pages are mounted and tolerates being stale. A pinch
+    // does not: 200pt is most of a page at fit-width, and the zoom lands
+    // that far from where the fingers were -- which reads as being thrown
+    // onto another page.
+    const onZoomCommit = jest.fn();
+    renderView(null, {
+      pageCount: 20,
+      viewportTop: 800, // what the lesson's state still says
+      readViewportTop: () => 1000, // where it has actually scrolled to
+      onZoomCommit,
+    });
+    await layOutColumn(300);
+
+    pinch(2, { x: 0, y: 1200 });
+
+    // The anchor is 200pt below the top of the viewport; doubled it sits at
+    // 2400, so the lesson has to end up at 2200 to leave it there. Taking
+    // the stale 800 would have asked for 2000 -- 200pt out.
+    expect(onZoomCommit).toHaveBeenCalledWith(2200);
+  });
+
+  test("what it scrolls to is in the lesson's coordinates, not the column's", async () => {
+    // The column sits 240pt down the lesson's content, below the header,
+    // title and dots. Handing back a column-relative offset would jump the
+    // lesson up by the header.
+    const onZoomCommit = jest.fn();
+    renderView(null, { viewportTop: 2000, onZoomCommit, pageCount: 20 });
+    await layOutColumn(300, 240);
+
+    // The fingers at the top of the viewport: 1760 into the column.
+    pinch(2, { x: 0, y: 1760 });
+
+    expect(onZoomCommit).toHaveBeenCalledWith(240 + 2 * 1760);
   });
 });
 
 describe("which pages are mounted", () => {
-  /** The pages with a real <Pdf> in them, rather than a placeholder. */
-  function mountedPages(of = 3) {
+  /** The pages with an image in them, rather than a placeholder. */
+  function drawnPages(of: number) {
     const pages: number[] = [];
     for (let page = 1; page <= of; page += 1) {
       if (screen.queryByTestId(`pdf-page-image-${page}`)) pages.push(page);
@@ -440,140 +787,27 @@ describe("which pages are mounted", () => {
     return pages;
   }
 
-  test("page 1 renders first, because it fills the cache the rest read from", async () => {
-    renderView(null);
+  test("the page being read and two either side, at fit-width", async () => {
+    renderView(null, { pageCount: 20 });
     await layOutColumn(300);
 
-    expect(mountedPages()).toEqual([1]);
+    expect(drawnPages(20)).toEqual([1, 2, 3]);
   });
 
-  test("a zoom does not change the set, which is the crash this avoids", async () => {
-    const onZoomCommit = jest.fn();
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <PdfLessonView
-          documentId="d1"
-          storagePath="lectures/a.pdf"
-          pageCount={3}
-          tool={null}
-          viewportTop={0}
-          onZoomCommit={onZoomCommit}
-        />
-      </QueryClientProvider>,
-    );
-    await layOutColumn(300);
-    const before = mountedPages();
-
-    const surface = screen.getByTestId("pdf-pan");
-    act(() => {
-      surface.props.onResponderGrant({
-        nativeEvent: {
-          touches: [
-            { pageX: 100, pageY: 100 },
-            { pageX: 200, pageY: 100 },
-          ],
-        },
-      });
-      surface.props.onResponderRelease({
-        nativeEvent: {
-          touches: [
-            { pageX: 50, pageY: 100 },
-            { pageX: 250, pageY: 100 },
-          ],
-        },
-      });
-    });
-
-    // Unmounting a <Pdf> recycles its pdfium document, and recycle() races
-    // the render thread. Zooming must therefore mount and unmount nothing.
-    expect(mountedPages()).toEqual(before);
-  });
-
-  test("what it scrolls to is in the lesson's coordinates, not the column's", async () => {
-    // The column sits 240pt down the lesson's content, below the header,
-    // title and dots. Scrolled to 2000 absolute is 1760 into the column;
-    // doubling the zoom doubles that to 3520, which is 3760 absolute. Handing
-    // back the column-relative 3520 would jump the lesson up by the header.
-    const onZoomCommit = jest.fn();
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <PdfLessonView
-          documentId="d1"
-          storagePath="lectures/a.pdf"
-          pageCount={20}
-          tool={null}
-          viewportTop={2000}
-          onZoomCommit={onZoomCommit}
-        />
-      </QueryClientProvider>,
-    );
-    await layOutColumn(300, 240);
-
-    const surface = screen.getByTestId("pdf-pan");
-    act(() => {
-      surface.props.onResponderGrant({
-        nativeEvent: {
-          touches: [
-            { pageX: 100, pageY: 100 },
-            { pageX: 200, pageY: 100 },
-          ],
-        },
-      });
-      surface.props.onResponderRelease({
-        nativeEvent: {
-          touches: [
-            { pageX: 50, pageY: 100 },
-            { pageX: 250, pageY: 100 },
-          ],
-        },
-      });
-    });
-
-    expect(onZoomCommit).toHaveBeenCalledWith(240 + 2 * (2000 - 240));
-  });
-
-  test("zooming keeps the reader's place rather than leaving the offset behind", async () => {
-    const onZoomCommit = jest.fn();
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <PdfLessonView
-          documentId="d1"
-          storagePath="lectures/a.pdf"
-          pageCount={20}
-          tool={null}
-          // Scrolled a long way in: a flat offset left behind here is what
-          // would move the reader, and with them the mounted set.
-          viewportTop={2000}
-          onZoomCommit={onZoomCommit}
-        />
-      </QueryClientProvider>,
-    );
+  test("fewer the further in the reader has zoomed, where each image costs more", async () => {
+    renderView(null, { pageCount: 20 });
     await layOutColumn(300);
 
-    const surface = screen.getByTestId("pdf-pan");
-    act(() => {
-      surface.props.onResponderGrant({
-        nativeEvent: {
-          touches: [
-            { pageX: 100, pageY: 100 },
-            { pageX: 200, pageY: 100 },
-          ],
-        },
-      });
-      surface.props.onResponderRelease({
-        nativeEvent: {
-          touches: [
-            { pageX: 50, pageY: 100 },
-            { pageX: 250, pageY: 100 },
-          ],
-        },
-      });
-    });
+    pinch(3);
 
-    // Doubled, because the content it is an offset into has doubled.
-    expect(onZoomCommit).toHaveBeenCalledWith(4000);
+    // One either side at 3x, where a page fills the screen by itself.
+    expect(drawnPages(20)).toEqual([1, 2]);
+  });
+
+  test("the pages around the one being read, wherever that is", async () => {
+    renderView(null, { pageCount: 20, viewportTop: 5 * (311.08 + 18) });
+    await layOutColumn(300);
+
+    expect(drawnPages(20)).toEqual([4, 5, 6, 7, 8]);
   });
 });

@@ -26,8 +26,8 @@ import {
   type PenSize,
 } from "@lp/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { router, useLocalSearchParams } from "expo-router";
-import { createContext, useContext, useRef, useState } from "react";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -336,7 +336,8 @@ type ActiveTool =
   | { type: "pen"; color: string; size: PenSize }
   | { type: "eraser" }
   // Anchors the next word range to a note, like the web's note tool. Text
-  // view only -- react-native-pdf exposes no text runs to anchor to.
+  // view only: a PDF page is an image plus the server's word boxes, which
+  // are enough to highlight but not to anchor a note to a run of text.
   | { type: "note" }
   | null;
 
@@ -1874,6 +1875,27 @@ export default function LectureScreen() {
   // Where the lesson is scrolled to, for the PDF view's lazy pages: kept
   // coarse, so a scroll re-renders the screen every few hundred pixels.
   const [pdfScrollTop, setPdfScrollTop] = useState(0);
+  // Memoised, not inline: expo-router's `Screen` calls `navigation.setOptions`
+  // from a layout effect keyed on this object (expo-router/build/views/
+  // Screen.js), and this screen re-renders on every scroll report -- a fresh
+  // object each time means setOptions on every one of them, which React
+  // Navigation is documented to loop on in some cases.
+  const screenOptions = useMemo(() => ({ gestureEnabled: activeTool === null }), [activeTool]);
+
+  // Set when a zoom has asked the lesson to scroll somewhere, cleared by the
+  // scroll event that answers it. See the scroll handler.
+  const settlingAfterZoom = useRef(false);
+  // Where a zoom wants the lesson, held until the pages have actually grown.
+  // A scroll issued before that is clamped against the content as it still
+  // is, which lands the reader short -- on another page, at the zoom ratios
+  // involved.
+  const pendingZoomScrollTop = useRef<number | null>(null);
+  // The live scroll offset, every event, no re-render. `pdfScrollTop` is
+  // throttled to 200pt because it decides which pages are mounted and that
+  // tolerates being stale; a pinch does not -- 200pt is most of a page, and
+  // the zoom lands that far from where the fingers were.
+  const pdfScrollTopExact = useRef(0);
+  const readViewportTop = useCallback(() => pdfScrollTopExact.current, []);
 
   const { data, isPending, isError, error } = useQuery({
     queryKey: ["documents", id],
@@ -2040,8 +2062,8 @@ export default function LectureScreen() {
     const first = blocks.findIndex(
       (block) => block.type === "paragraph" && quotes.some((q) => findQuote(block.text ?? "", q)),
     );
-    // react-native-pdf exposes no text, so the passage is shown in the text
-    // view only.
+    // A PDF page carries no text runs to search, so the passage is shown
+    // in the text view only.
     if (first < 0) {
       Alert.alert(t("lesson.seeInLesson"), t("lesson.passageGoneText"));
       return;
@@ -2091,8 +2113,21 @@ export default function LectureScreen() {
 
   return (
     <TextScaleContext.Provider value={textScale}>
+      {/* iOS's swipe-from-the-left-edge-to-go-back stands down while a tool
+          is in hand. The ink canvas covers the page's left writing margin,
+          which is exactly where that gesture lives, and a native recogniser
+          wins against a JS responder every time: a stroke started there was
+          cancelled mid-draw and thrown away, so drawing only worked if the
+          first movement was vertical. Put the tool down and the swipe is
+          back. */}
+      <Stack.Screen options={screenOptions} />
       <View style={styles.screenRoot} {...swipeHandlers}>
         <ScrollView
+          // Without this the three places that call `scrollRef.current
+          // ?.scrollTo` -- a zoom keeping its place, the way back from "see
+          // in lesson", and jumping to a quoted passage -- all silently did
+          // nothing, because the optional call swallowed a null ref.
+          ref={scrollRef}
           testID="lesson-scroll"
           style={styles.container}
           contentContainerStyle={[
@@ -2113,9 +2148,30 @@ export default function LectureScreen() {
               (activeTool?.type === "pen" || activeTool?.type === "eraser")
             )
           }
+          onContentSizeChange={() => {
+            // The pages have been laid out at the new zoom, so the offset a
+            // zoom asked for is now reachable.
+            const y = pendingZoomScrollTop.current;
+            if (y === null) return;
+            pendingZoomScrollTop.current = null;
+            settlingAfterZoom.current = true;
+            if (__DEV__) console.log(`[pdf-zoom] content grew, scrolling to ${Math.round(y)}`);
+            scrollRef.current?.scrollTo({ y, animated: false });
+          }}
           onScroll={(event) => {
             const y = event.nativeEvent.contentOffset.y;
-            if (lessonViewMode === "pdf" && Math.abs(y - pdfScrollTop) > 200) setPdfScrollTop(y);
+            pdfScrollTopExact.current = y;
+            // Normally only worth re-reading once it has moved half a page;
+            // but right after a zoom, take whatever the scroll view actually
+            // settled on. The offset a zoom asks for can be clamped -- the
+            // content has not grown yet, or the target is past the end --
+            // and this is what decides which pages the reader mounts, so a
+            // stale one leaves blank pages on screen.
+            const settling = settlingAfterZoom.current;
+            if (lessonViewMode === "pdf" && (settling || Math.abs(y - pdfScrollTop) > 200)) {
+              settlingAfterZoom.current = false;
+              setPdfScrollTop(y);
+            }
             if (titleBottom === null) return;
             // 64 = the top notch's height: the h1 is "away" once it's under it.
             const hidden = event.nativeEvent.contentOffset.y > titleBottom - 64;
@@ -2185,7 +2241,6 @@ export default function LectureScreen() {
           {activeTab === "lesson" && lessonViewMode === "pdf" && readyLecturePdf && (
             <PdfLessonView
               documentId={id}
-              storagePath={readyLecturePdf.storage_path}
               pageCount={readyLecturePdf.page_count}
               // The note tool never reaches here: it is disabled outside the
               // text view, and switching views puts it down.
@@ -2193,11 +2248,16 @@ export default function LectureScreen() {
               viewportTop={pdfScrollTop}
               onMarkingChange={setMarking}
               onZoomingChange={setZooming}
-              // Zoom keeps the reader's place, which is also what keeps the
-              // page being read -- and so the mounted pages -- from moving.
+              // A zoom keeps whatever was under the pinch under the pinch,
+              // which is also what keeps the page being read -- and so the
+              // mounted pages -- from moving.
+              readViewportTop={readViewportTop}
               onZoomCommit={(y) => {
+                // Optimistic, so the mounted window follows at once; the
+                // actual scroll waits for onContentSizeChange above, and the
+                // scroll event that answers it corrects this.
                 setPdfScrollTop(y);
-                scrollRef.current?.scrollTo({ y, animated: false });
+                pendingZoomScrollTop.current = y;
               }}
               onSaveError={saveFailed}
             />

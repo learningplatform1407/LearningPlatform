@@ -219,6 +219,5 @@ export const lesson: Messages["lesson"] = {
     noTextTitle: "Marcaj",
     noTextScan: "Această pagină nu are text de marcat — poate fi o scanare.",
     markWords: "Marchează cuvinte pe pagina {number}",
-    webOnly: "PDF-ul lecției se deschide în aplicația mobilă.",
   },
 };

@@ -9,6 +9,8 @@ import {
 import { Stack } from "expo-router";
 import { NavigationBar } from "expo-navigation-bar";
 import { StatusBar } from "expo-status-bar";
+import { StyleSheet } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAuth } from "@/lib/auth-context";
@@ -66,8 +68,17 @@ export default function RootLayout() {
   if (!fontsLoaded && !fontError) return null;
 
   return (
-    <Providers>
-      <RootNavigator />
-    </Providers>
+    // Gestures recognised natively -- the lecture PDF's pinch, so far --
+    // reach their handlers only from under this view; on Android nothing
+    // below it is offered a gesture at all.
+    <GestureHandlerRootView style={styles.root}>
+      <Providers>
+        <RootNavigator />
+      </Providers>
+    </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+});
