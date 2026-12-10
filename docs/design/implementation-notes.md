@@ -75,9 +75,10 @@ Verified only by the type checker and jest — no device or emulator was availab
 built, so every item below, and the screens generally, need a look on Android.
 
 - No `mix-blend-mode`: highlights are plain alpha fills. No `color-mix`: grade tints are precomputed.
-- react-native-pdf can't be colour-inverted (pages stay white in dark mode) and exposes no text, so
-  PDF word highlights are **display only** on mobile — drawn under the ink in draw mode, made on
-  the web. The ink PUT sends strokes only, which leaves highlights untouched on the server.
+- A PDF page is an image of the page, so it can't be colour-inverted (pages stay white in dark
+  mode) and carries no text; mobile gets word boxes from the API instead, and marks by two taps.
+  (Earlier, with `react-native-pdf`, highlights were display-only on mobile and had to be made on
+  the web.)
 - Text marking on mobile is two taps (first word, then last) rather than a drag: nested `Text`
   can't report where a finger is mid-drag. It snaps to whole words, like the web.
 - No resizable panel (fixed-width side sheets) and no keyboard shortcuts.
