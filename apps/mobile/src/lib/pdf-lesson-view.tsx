@@ -54,24 +54,6 @@ const FLAT_ABOVE_ZOOM = 1.5;
 // still carrying the old one -- not the token's own life.
 const AUTH_HEADER_STALE_MS = 5 * 60 * 1000;
 
-// Temporary, dev-only, while this screen's frame rate is being chased.
-//
-// A line roughly once a second if something is re-rendering every frame, and
-// silence if it is not -- which is exactly what separates JS cost from native
-// drawing cost, and neither the FPS counter nor reading the code can tell
-// them apart. Counted in an effect rather than in render so that nothing here
-// depends on being called during one.
-const beats: Record<string, number> = {};
-
-function useRenderBeat(what: string) {
-  useEffect(() => {
-    if (!__DEV__) return;
-    const next = (beats[what] ?? 0) + 1;
-    beats[what] = next;
-    if (next % 60 === 0) console.log(`[pdf-render] ${what}: ${next} renders`);
-  });
-}
-
 /** A tool from the lesson's tool notch, as it applies to a PDF page. */
 export type PdfTool =
   | { type: "highlight"; color: string }
@@ -216,7 +198,6 @@ export function PdfLessonView({
   onZoomCommit,
   onSaveError,
 }: PdfLessonViewProps) {
-  useRenderBeat("column");
   const { t } = useI18n();
   const styles = useStyles();
   const [width, setWidth] = useState(0);
@@ -374,14 +355,6 @@ export function PdfLessonView({
     const scrolledBy = (readViewportTop?.() ?? viewportTop) - top;
     // Clamped here, in the lesson's coordinates, where zero really is the top.
     const scrollTo = Math.max(0, top + scrollAfterZoom(scrolledBy, anchor.y, zoom, reached));
-    if (__DEV__) {
-      // Temporary while the pinch is being settled on devices: one line per
-      // gesture, which is what turns "it jumps" into numbers.
-      console.log(
-        `[pdf-zoom] ${zoom.toFixed(2)}->${reached.toFixed(2)} anchor=${Math.round(anchor.y)} ` +
-          `scrolledBy=${Math.round(scrolledBy)} scrollTo=${Math.round(scrollTo)}`,
-      );
-    }
     onZoomCommit?.(scrollTo);
     // Held until the pages have been laid out wider: a scrollTo now would be
     // clamped against the content as it still is.
@@ -665,7 +638,6 @@ const PdfPage = memo(function PdfPage({
   onLoaded: (size: { width: number; height: number }) => void;
   onSaveError: () => void;
 }) {
-  useRenderBeat(`page ${page}`);
   const { t } = useI18n();
   const styles = useStyles();
   const colors = useThemeColors();
@@ -793,13 +765,6 @@ const PdfPage = memo(function PdfPage({
       });
     }
   }
-
-  // Also temporary: whether the ink vanishing on a zoom is the data going
-  // away or the surface not painting. If `strokes` is still there while
-  // nothing is drawn, it is paint.
-  useEffect(() => {
-    if (__DEV__) console.log(`[pdf-ink] page ${page}: ${strokes.length} strokes, ink=${!!ink}`);
-  }, [page, strokes.length, ink]);
 
   const shownHighlights = erasedHighlights ?? highlights;
   const previewRects = preview ? rectsForWords(runOf(...preview)) : [];

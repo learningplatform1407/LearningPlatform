@@ -1868,7 +1868,6 @@ export default function LectureScreen() {
     returnY: number;
   } | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const scrollY = useRef(0);
   const pendingSourceBlock = useRef<number | null>(null);
   const { height: windowHeight } = useWindowDimensions();
   const [titleHidden, setTitleHidden] = useState(false);
@@ -1893,9 +1892,10 @@ export default function LectureScreen() {
   // The live scroll offset, every event, no re-render. `pdfScrollTop` is
   // throttled to 200pt because it decides which pages are mounted and that
   // tolerates being stale; a pinch does not -- 200pt is most of a page, and
-  // the zoom lands that far from where the fingers were.
-  const pdfScrollTopExact = useRef(0);
-  const readViewportTop = useCallback(() => pdfScrollTopExact.current, []);
+  // the zoom lands that far from where the fingers were. Leaving a question
+  // to read its source does not either: it has to come back to the pixel.
+  const scrollTopExact = useRef(0);
+  const readViewportTop = useCallback(() => scrollTopExact.current, []);
 
   const { data, isPending, isError, error } = useQuery({
     queryKey: ["documents", id],
@@ -2068,7 +2068,7 @@ export default function LectureScreen() {
       Alert.alert(t("lesson.seeInLesson"), t("lesson.passageGoneText"));
       return;
     }
-    setSeeInLesson({ questionId, quotes, returnY: scrollY.current });
+    setSeeInLesson({ questionId, quotes, returnY: scrollTopExact.current });
     pendingSourceBlock.current = first;
     setActiveTool(null);
     setLessonViewMode("text");
@@ -2155,12 +2155,11 @@ export default function LectureScreen() {
             if (y === null) return;
             pendingZoomScrollTop.current = null;
             settlingAfterZoom.current = true;
-            if (__DEV__) console.log(`[pdf-zoom] content grew, scrolling to ${Math.round(y)}`);
             scrollRef.current?.scrollTo({ y, animated: false });
           }}
           onScroll={(event) => {
             const y = event.nativeEvent.contentOffset.y;
-            pdfScrollTopExact.current = y;
+            scrollTopExact.current = y;
             // Normally only worth re-reading once it has moved half a page;
             // but right after a zoom, take whatever the scroll view actually
             // settled on. The offset a zoom asks for can be clamped -- the
