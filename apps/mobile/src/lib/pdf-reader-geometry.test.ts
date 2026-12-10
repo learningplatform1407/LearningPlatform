@@ -161,6 +161,13 @@ describe("visibleRange", () => {
     const empty = documentLayout(300, A4, 0);
     expect(visibleRange(fit(), empty, VIEWPORT.height)).toEqual({ first: 0, last: -1 });
   });
+
+  test("a document with no width yet draws nothing either", () => {
+    // Before the reader has been measured. Answering "every page" here
+    // means fetching every page of the book before anything is on screen.
+    const unmeasured = documentLayout(0, A4, 400);
+    expect(visibleRange(fit(), unmeasured, VIEWPORT.height)).toEqual({ first: 0, last: -1 });
+  });
 });
 
 describe("pointToPage", () => {

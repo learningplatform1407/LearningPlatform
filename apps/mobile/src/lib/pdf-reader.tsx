@@ -1,0 +1,405 @@
+import type { PageImageWidth } from "@lp/api-client";
+import { highlightIndex } from "@lp/ui";
+import { Canvas, Group, Image as SkiaImage, Path, RoundedRect } from "@shopify/react-native-skia";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { PixelRatio, type LayoutChangeEvent, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import Animated, {
+  runOnJS,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withDecay,
+  withTiming,
+} from "react-native-reanimated";
+
+import { getApiClient } from "@/lib/api-client";
+import { useI18n } from "@/lib/i18n";
+import { inkPathData, inkStrokeWidth } from "@/lib/pdf-ink-path";
+import { usePageImages } from "@/lib/pdf-page-images";
+import {
+  clampTransform,
+  documentLayout,
+  offsetBounds,
+  pageTop,
+  visibleRange,
+  zoomAbout,
+} from "@/lib/pdf-reader-geometry";
+import { doubleTapZoom, pageImageWidth } from "@/lib/pdf-zoom";
+import { makeStyles, useThemeColors } from "@/lib/theme-context";
+
+/**
+ * The lecture reader: every page drawn into one canvas, moved by one
+ * transform.
+ *
+ * Zoom is not a layout here. Pinching changes three numbers on the UI
+ * thread and Skia redraws; React is not told, nothing is measured again, no
+ * page is re-rasterised, and the scroll offset does not have to be
+ * reconciled with anything -- which is the whole of what the scrolling
+ * reader spent five pieces of state doing. React hears about the view only
+ * when the answer to "which pages, at which sharpness" changes, which is a
+ * handful of times a gesture rather than once a frame.
+ *
+ * Ink is vector all the way down: a stroke is a path, stroked at whatever
+ * the current scale is, so it is crisp at 3x and cannot be left unpainted
+ * by a surface that was resized. See docs/architecture/mobile-pdf-canvas.md.
+ */
+export interface PdfReaderProps {
+  documentId: string;
+  pageCount: number;
+  /**
+   * The height the lesson gives the reader. The reader scrolls inside it,
+   * so this is a viewport and not the document's height.
+   */
+  height: number;
+}
+
+/** A4 until the first page's image says otherwise. */
+const DEFAULT_ASPECT = 1.414;
+/** How long a double tap takes to settle. */
+const ZOOM_MS = 220;
+/** The page's corner, in points on the glass at any zoom. */
+const PAGE_RADIUS = 4;
+/** Re-read the page images' token this often; a lesson outlasts an hour. */
+const AUTH_HEADER_STALE_MS = 5 * 60 * 1000;
+
+/** What the canvas has to be told about, and only when it changes. */
+interface ReaderView {
+  /** 0-based, inclusive. */
+  first: number;
+  last: number;
+  /** Which rung of the width ladder the pages are worth fetching at. */
+  rung: PageImageWidth;
+}
+
+export function PdfReader({ documentId, pageCount, height }: PdfReaderProps) {
+  const { t } = useI18n();
+  const styles = useStyles();
+  const colors = useThemeColors();
+
+  const [width, setWidth] = useState(0);
+  const [aspect, setAspect] = useState(DEFAULT_ASPECT);
+  const layout = useMemo(
+    () => documentLayout(width, aspect, pageCount),
+    [width, aspect, pageCount],
+  );
+  const density = PixelRatio.get();
+  const fitRung = useMemo(
+    () => pageImageWidth(layout.pageWidth, 1, density),
+    [layout.pageWidth, density],
+  );
+
+  // Where the reader is looking. Three numbers on the UI thread; the only
+  // state the gestures touch.
+  const scale = useSharedValue(1);
+  const tx = useSharedValue(0);
+  const ty = useSharedValue(0);
+  const [view, setView] = useState<ReaderView>({ first: 0, last: -1, rung: fitRung });
+
+  const transform = useDerivedValue(() => [
+    { translateX: tx.get() },
+    { translateY: ty.get() },
+    { scale: scale.get() },
+  ]);
+  // Page chrome that should not grow with the page: a 4pt corner is 4pt at
+  // every zoom, which is what makes it read as a sheet of paper rather than
+  // a picture of one.
+  const radius = useDerivedValue(() => PAGE_RADIUS / scale.get());
+
+  // React is told which pages to fetch and how sharply -- and nothing else.
+  // Both are quantised, so this fires a few times a gesture.
+  useAnimatedReaction(
+    () => {
+      const current = { scale: scale.get(), tx: tx.get(), ty: ty.get() };
+      const range = visibleRange(current, layout, height);
+      return {
+        first: range.first,
+        last: range.last,
+        rung: pageImageWidth(layout.pageWidth, current.scale, density),
+      };
+    },
+    (next, previous) => {
+      if (
+        previous !== null &&
+        next.first === previous.first &&
+        next.last === previous.last &&
+        next.rung === previous.rung
+      ) {
+        return;
+      }
+      runOnJS(setView)(next);
+    },
+    [layout, height, density],
+  );
+
+  // A viewport that changes under a zoomed reader -- a fold opening, a
+  // rotation, or the first page's image correcting the page's shape -- can
+  // leave the transform outside the document it is looking at. Put it back
+  // inside rather than wait for the next gesture to notice.
+  useEffect(() => {
+    const next = clampTransform(
+      { scale: scale.get(), tx: tx.get(), ty: ty.get() },
+      layout,
+      width,
+      height,
+    );
+    scale.set(next.scale);
+    tx.set(next.tx);
+    ty.set(next.ty);
+  }, [layout, width, height, scale, tx, ty]);
+
+  const pinch = Gesture.Pinch().onChange((event) => {
+    // Scaled about where the fingers are *now*, by how much they moved
+    // since the last event. Incremental, so this composes with the pan
+    // below without either having to know about the other -- and so a
+    // first event with a focal point Android has not worked out yet costs
+    // one frame instead of the whole gesture (which is what anchoring on
+    // the gesture's start used to do).
+    const next = zoomAbout(
+      { scale: scale.get(), tx: tx.get(), ty: ty.get() },
+      event.focalX,
+      event.focalY,
+      scale.get() * event.scaleChange,
+      layout,
+      width,
+      height,
+    );
+    scale.set(next.scale);
+    tx.set(next.tx);
+    ty.set(next.ty);
+  });
+
+  const pan = Gesture.Pan()
+    .onChange((event) => {
+      const next = clampTransform(
+        { scale: scale.get(), tx: tx.get() + event.changeX, ty: ty.get() + event.changeY },
+        layout,
+        width,
+        height,
+      );
+      tx.set(next.tx);
+      ty.set(next.ty);
+    })
+    .onEnd((event) => {
+      // The same limits a drag was held to, so momentum cannot carry the
+      // reader somewhere a finger could not.
+      const bounds = offsetBounds(layout, scale.get(), width, height);
+      ty.set(
+        withDecay({
+          velocity: event.velocityY,
+          clamp: [bounds.minTy, bounds.maxTy],
+          rubberBandEffect: true,
+        }),
+      );
+      tx.set(
+        withDecay({
+          velocity: event.velocityX,
+          clamp: [bounds.minTx, bounds.maxTx],
+          rubberBandEffect: true,
+        }),
+      );
+    });
+
+  const doubleTap = Gesture.Tap()
+    .numberOfTaps(2)
+    .onEnd((event) => {
+      // Still worth having with a pinch this good: Android's
+      // ScaleGestureDetector abandons a pinch once the fingers come within
+      // about 27mm, so pinching back *out* to fit-width is fiddly in a way
+      // spreading them is not.
+      const next = zoomAbout(
+        { scale: scale.get(), tx: tx.get(), ty: ty.get() },
+        event.x,
+        event.y,
+        doubleTapZoom(scale.get()),
+        layout,
+        width,
+        height,
+      );
+      scale.set(withTiming(next.scale, { duration: ZOOM_MS }));
+      tx.set(withTiming(next.tx, { duration: ZOOM_MS }));
+      ty.set(withTiming(next.ty, { duration: ZOOM_MS }));
+    });
+
+  const gesture = Gesture.Exclusive(doubleTap, Gesture.Simultaneous(pinch, pan));
+
+  // The header the images are fetched with. react-query's structural
+  // sharing hands back the same object while the token is unchanged, so
+  // this does not disturb anything that depends on it.
+  const { data: token } = useQuery({
+    queryKey: ["api-auth-headers"],
+    queryFn: () => getApiClient().authHeaders(),
+    staleTime: AUTH_HEADER_STALE_MS,
+    refetchInterval: AUTH_HEADER_STALE_MS,
+  });
+  // An empty object means there was no token to be had: treat that as "not
+  // yet" rather than fetching a page image that will 401.
+  const headers = token && Object.keys(token).length > 0 ? token : undefined;
+
+  /** The pages to draw, 1-based as the API numbers them. */
+  const pages = useMemo(() => {
+    const list: number[] = [];
+    for (let page = view.first; page <= view.last; page += 1) list.push(page + 1);
+    return list;
+  }, [view.first, view.last]);
+
+  const sources = useMemo(() => {
+    const client = getApiClient();
+    return pages.map((page) => ({
+      page,
+      sharp: client.pageImageUrl(documentId, page, view.rung),
+      fit: client.pageImageUrl(documentId, page, fitRung),
+    }));
+  }, [pages, documentId, view.rung, fitRung]);
+
+  const images = usePageImages(
+    useMemo(
+      () => sources.flatMap(({ sharp, fit }) => (sharp === fit ? [fit] : [fit, sharp])),
+      [sources],
+    ),
+    headers,
+  );
+
+  const ink = useQueries({
+    queries: pages.map((page) => ({
+      queryKey: ["page-ink", documentId, page],
+      queryFn: () => getApiClient().getPageInk(documentId, page),
+    })),
+  });
+
+  // The first page's image is also what says how tall a page is. Taken
+  // once, from page 1 only: a document is laid out from one aspect, and
+  // changing it later would move every page under the reader.
+  const firstImage = images.get(sources[0]?.fit ?? "");
+  const firstPage = sources[0]?.page === 1 ? firstImage : undefined;
+  const reported =
+    firstPage && firstPage.width() > 0 ? firstPage.height() / firstPage.width() : null;
+  if (reported !== null && aspect === DEFAULT_ASPECT && reported !== aspect) setAspect(reported);
+
+  // The accessibility tree the canvas cannot provide: one node per page,
+  // laid out in document space and carried by the same transform, so it
+  // costs no React work per frame and stays where the page is.
+  const overlay = useAnimatedStyle(() => ({
+    transform: [{ translateX: tx.get() }, { translateY: ty.get() }, { scale: scale.get() }],
+  }));
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        testID="pdf-reader"
+        style={[styles.viewport, { height }]}
+        onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
+      >
+        {width > 0 && (
+          <Canvas style={{ width, height }}>
+            <Group transform={transform}>
+              {sources.map(({ page, sharp, fit }, index) => {
+                const image = images.get(sharp) ?? images.get(fit);
+                const page_ = ink[index]?.data;
+                return (
+                  <Group key={page} transform={[{ translateY: pageTop(page - 1, layout) }]}>
+                    <RoundedRect
+                      x={0}
+                      y={0}
+                      width={layout.marginWidth}
+                      height={layout.pageHeight}
+                      r={radius}
+                      color={colors.muted}
+                    />
+                    <RoundedRect
+                      x={layout.marginWidth + layout.pageWidth}
+                      y={0}
+                      width={layout.marginWidth}
+                      height={layout.pageHeight}
+                      r={radius}
+                      color={colors.muted}
+                    />
+                    <RoundedRect
+                      x={layout.marginWidth}
+                      y={0}
+                      width={layout.pageWidth}
+                      height={layout.pageHeight}
+                      r={radius}
+                      color="#FFFFFF"
+                    />
+                    {image && (
+                      <SkiaImage
+                        image={image}
+                        x={layout.marginWidth}
+                        y={0}
+                        width={layout.pageWidth}
+                        height={layout.pageHeight}
+                        fit="fill"
+                      />
+                    )}
+                    {page_?.highlights.flatMap((highlight, h) =>
+                      highlight.rects.map(([x0, y0, x1, y1], r) => (
+                        <RoundedRect
+                          key={`${h}-${r}`}
+                          x={layout.marginWidth + x0 * layout.pageWidth}
+                          y={y0 * layout.pageHeight}
+                          width={(x1 - x0) * layout.pageWidth}
+                          height={(y1 - y0) * layout.pageHeight}
+                          r={0}
+                          color={colors[`highlight${highlightIndex(highlight.color)}`]}
+                        />
+                      )),
+                    )}
+                    {page_?.strokes.map((stroke, index_) => (
+                      <Path
+                        key={index_}
+                        path={inkPathData(stroke, layout)}
+                        color={stroke.color}
+                        style="stroke"
+                        strokeWidth={inkStrokeWidth(stroke, layout)}
+                        strokeCap="round"
+                        strokeJoin="round"
+                      />
+                    ))}
+                  </Group>
+                );
+              })}
+            </Group>
+          </Canvas>
+        )}
+
+        <Animated.View style={[styles.overlay, overlay]} pointerEvents="none">
+          {(width > 0 ? sources : []).map(({ page }) => (
+            <View
+              key={page}
+              testID={`pdf-page-${page}`}
+              accessible
+              accessibilityLabel={t("lesson.pdfView.page", { number: page })}
+              style={{
+                position: "absolute",
+                left: layout.marginWidth,
+                top: pageTop(page - 1, layout),
+                width: layout.pageWidth,
+                height: layout.pageHeight,
+              }}
+            />
+          ))}
+        </Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
+const useStyles = makeStyles((colors) => ({
+  viewport: {
+    width: "100%",
+    overflow: "hidden",
+    backgroundColor: colors.background,
+  },
+  // Laid out in document space and moved by the reader's own transform,
+  // which on a plain view means saying where the origin is: RN scales about
+  // a view's centre, Skia about its origin.
+  overlay: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    transformOrigin: "0 0",
+  },
+}));

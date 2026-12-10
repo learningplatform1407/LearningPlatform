@@ -94,6 +94,20 @@ jest.mock("@/lib/pdf-lesson-view", () => {
   };
 });
 
+// The canvas reader is imported whether or not CANVAS_READER selects it,
+// and the real one pulls in Reanimated, whose native module is not here.
+// Nothing in this file renders it: the screen's job is to hand it a
+// document and a height, and pdf-reader.test.tsx tests what it draws.
+jest.mock("@/lib/pdf-reader", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Text } = require("react-native");
+  return {
+    PdfReader: ({ documentId, height }: { documentId: string; height: number }) => (
+      <Text testID="pdf-reader">{`${documentId}:${height}`}</Text>
+    ),
+  };
+});
+
 let mockTabParam: string | undefined;
 
 jest.mock("expo-router", () => ({

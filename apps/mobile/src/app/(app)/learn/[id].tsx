@@ -54,6 +54,7 @@ import {
 } from "@/lib/notebook-entry-editor";
 import { Overlay } from "@/lib/overlay";
 import { PdfLessonView } from "@/lib/pdf-lesson-view";
+import { PdfReader } from "@/lib/pdf-reader";
 import { QuestionBankList, type SeeInLesson } from "@/lib/question-bank-list";
 import { supabase } from "@/lib/supabase";
 import { useTabSwipe } from "@/lib/use-tab-swipe";
@@ -294,6 +295,23 @@ function AnnotatedParagraph({
 }
 
 /** `label`s are catalogue keys; translate them where they're shown. */
+/**
+ * Which lecture reader to use: the canvas one, or the scrolling one it
+ * replaces.
+ *
+ * A constant rather than a setting. There are no releases yet, Fast Refresh
+ * flips this in a second, and the losing reader gets deleted rather than
+ * kept switchable -- see docs/architecture/mobile-pdf-canvas.md.
+ *
+ * Off, because the canvas reader is still read-only: it draws the marks
+ * already on a page but does not yet take new ones. Turn it on to read and
+ * to judge how it moves; it becomes the default when it can be drawn on.
+ */
+const CANVAS_READER = false;
+
+/** However little room is left, the canvas reader gets at least this. */
+const MIN_READER_HEIGHT = 320;
+
 const VIEW_MODES = [
   { value: "text", label: "lesson.text" },
   { value: "pdf", label: "lesson.pdf" },
@@ -1868,6 +1886,11 @@ export default function LectureScreen() {
     returnY: number;
   } | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  // Where the canvas reader starts, in the content. It owns its own
+  // scrolling, so it is given the rest of the screen below the title rather
+  // than growing with the document -- and while it is up, the lesson's own
+  // scroll stands down, since everything on screen fits.
+  const [readerTop, setReaderTop] = useState<number | null>(null);
   const pendingSourceBlock = useRef<number | null>(null);
   const { height: windowHeight } = useWindowDimensions();
   const [titleHidden, setTitleHidden] = useState(false);
@@ -1908,6 +1931,10 @@ export default function LectureScreen() {
   // "Failed to load the lecture PDF." The admin who uploaded it sees the
   // real reason on the library screen instead, where the upload happens.
   const readyLecturePdf = data?.lecture_pdf?.status === "ready" ? data.lecture_pdf : null;
+  const canvasReader =
+    CANVAS_READER && activeTab === "lesson" && lessonViewMode === "pdf" && readyLecturePdf !== null;
+  const readerHeight =
+    readerTop === null ? 0 : Math.max(MIN_READER_HEIGHT, windowHeight - readerTop - spacing.md);
 
   const { data: annotations = [] } = useQuery({
     queryKey: ["annotations", id],
@@ -2140,6 +2167,7 @@ export default function LectureScreen() {
           // A mark being dragged locks it too, until the finger lifts, and
           // so does a pinch zooming a page.
           scrollEnabled={
+            !canvasReader &&
             !marking &&
             !zooming &&
             !(
@@ -2237,30 +2265,43 @@ export default function LectureScreen() {
           )}
           {activeTab === "flashcards" && <FlashcardsTab documentId={id} />}
 
-          {activeTab === "lesson" && lessonViewMode === "pdf" && readyLecturePdf && (
-            <PdfLessonView
-              documentId={id}
-              pageCount={readyLecturePdf.page_count}
-              // The note tool never reaches here: it is disabled outside the
-              // text view, and switching views puts it down.
-              tool={activeTool?.type === "note" ? null : activeTool}
-              viewportTop={pdfScrollTop}
-              onMarkingChange={setMarking}
-              onZoomingChange={setZooming}
-              // A zoom keeps whatever was under the pinch under the pinch,
-              // which is also what keeps the page being read -- and so the
-              // mounted pages -- from moving.
-              readViewportTop={readViewportTop}
-              onZoomCommit={(y) => {
-                // Optimistic, so the mounted window follows at once; the
-                // actual scroll waits for onContentSizeChange above, and the
-                // scroll event that answers it corrects this.
-                setPdfScrollTop(y);
-                pendingZoomScrollTop.current = y;
-              }}
-              onSaveError={saveFailed}
-            />
+          {canvasReader && readyLecturePdf && (
+            <View onLayout={(event) => setReaderTop(event.nativeEvent.layout.y)}>
+              <PdfReader
+                documentId={id}
+                pageCount={readyLecturePdf.page_count}
+                height={readerHeight}
+              />
+            </View>
           )}
+
+          {!canvasReader &&
+            activeTab === "lesson" &&
+            lessonViewMode === "pdf" &&
+            readyLecturePdf && (
+              <PdfLessonView
+                documentId={id}
+                pageCount={readyLecturePdf.page_count}
+                // The note tool never reaches here: it is disabled outside the
+                // text view, and switching views puts it down.
+                tool={activeTool?.type === "note" ? null : activeTool}
+                viewportTop={pdfScrollTop}
+                onMarkingChange={setMarking}
+                onZoomingChange={setZooming}
+                // A zoom keeps whatever was under the pinch under the pinch,
+                // which is also what keeps the page being read -- and so the
+                // mounted pages -- from moving.
+                readViewportTop={readViewportTop}
+                onZoomCommit={(y) => {
+                  // Optimistic, so the mounted window follows at once; the
+                  // actual scroll waits for onContentSizeChange above, and the
+                  // scroll event that answers it corrects this.
+                  setPdfScrollTop(y);
+                  pendingZoomScrollTop.current = y;
+                }}
+                onSaveError={saveFailed}
+              />
+            )}
 
           {activeTab === "lesson" && lessonViewMode === "text" && (
             <>
@@ -2322,7 +2363,7 @@ export default function LectureScreen() {
                 })}
             </>
           )}
-          {activeTab === "lesson" && <LessonPlanFooter documentId={id} />}
+          {activeTab === "lesson" && !canvasReader && <LessonPlanFooter documentId={id} />}
         </ScrollView>
 
         <View style={styles.topNotch} pointerEvents="box-none">

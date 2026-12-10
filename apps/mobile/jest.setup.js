@@ -51,11 +51,15 @@ jest.mock("@shopify/react-native-skia", () => {
     Group: element("Group"),
     Path: element("Path"),
     Rect: element("Rect"),
+    RoundedRect: element("RoundedRect"),
     Image: element("SkiaImage"),
     Skia: {
       Path: { MakeFromSVGString: (svg) => ({ svg }) },
       Data: { fromBytes: (bytes) => ({ bytes }) },
-      Image: { MakeImageFromEncoded: (data) => ({ data, width: () => 0, height: () => 0 }) },
+      // An A4 page's worth of pixels, so the reader's aspect maths runs.
+      Image: {
+        MakeImageFromEncoded: (data) => ({ data, width: () => 1000, height: () => 1414 }),
+      },
     },
   };
 });

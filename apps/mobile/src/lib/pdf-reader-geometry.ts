@@ -219,7 +219,17 @@ export function visibleRange(
   viewportHeight: number,
 ): { first: number; last: number } {
   "worklet";
-  if (layout.pageCount <= 0 || !(layout.stride > 0) || !(transform.scale > 0)) {
+  // A layout with no page has nothing visible, and saying otherwise is not
+  // harmless: before the reader has been measured its width is zero, the
+  // stride is just the gap between pages, and "which pages are on screen"
+  // answers *all of them* -- which for a four-hundred-page book is four
+  // hundred pages of ink fetched before anything has been drawn.
+  if (
+    layout.pageCount <= 0 ||
+    !(layout.pageWidth > 0) ||
+    !(layout.stride > 0) ||
+    !(transform.scale > 0)
+  ) {
     return { first: 0, last: -1 };
   }
   const top = -transform.ty / transform.scale;
