@@ -44,6 +44,9 @@ export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 3;
 
 export function clampZoom(zoom: number): number {
+  // A worklet because the canvas reader's pinch clamps on the UI thread,
+  // and one clamp for both readers beats two that can drift apart.
+  "worklet";
   // NaN only: it means "no idea", so fit-width is the safe reset. The
   // infinities are a direction rather than nonsense -- spreading the fingers
   // infinitely far means zoom in -- and Math.min/max land them on the bounds
