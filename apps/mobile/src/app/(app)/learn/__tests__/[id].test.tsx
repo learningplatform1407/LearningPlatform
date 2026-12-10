@@ -1,7 +1,7 @@
 import { lightColors } from "@lp/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import { router } from "expo-router";
 
 import LectureScreen from "../[id]";
@@ -109,12 +109,14 @@ jest.mock("@/lib/pdf-reader", () => {
     PdfReader: ({
       documentId,
       tool,
+      height,
       onUndoChange,
       ref,
     }: {
       documentId: string;
       tool: { type: string; color?: string } | null;
       onUndoChange?: (canUndo: boolean) => void;
+      height: number;
       ref?: React.Ref<{ undo: () => boolean }>;
     }) => {
       useImperativeHandle(ref, () => ({ undo: mockReaderUndo }), []);
@@ -126,6 +128,7 @@ jest.mock("@/lib/pdf-reader", () => {
       return (
         <>
           <Text testID="pdf-reader">{documentId}</Text>
+          <Text testID="pdf-reader-height">{String(height)}</Text>
           <Text testID="pdf-tool">{tool ? `${tool.type}:${tool.color ?? ""}` : "none"}</Text>
           {/* Stands in for a mark being made, which is the only thing that
               gives the notch something to step back from. */}
@@ -311,6 +314,33 @@ test("switching to PDF mode renders the lecture PDF and hides the text content",
   fireEvent.press(screen.getByText("Text"));
   expect(await screen.findByText("Hello world")).toBeTruthy();
   expect(screen.queryByTestId("pdf-reader")).toBeNull();
+});
+
+test("the reader is given the screen below the title, and stops above the tab bar", async () => {
+  mockGetDocument.mockResolvedValue({
+    ...readyDocumentWithParagraph("Hello world"),
+    lecture_pdf: {
+      status: "ready",
+      error_message: null,
+      storage_path: "lectures/book.pdf",
+      page_count: 12,
+    },
+  });
+
+  renderScreen();
+  await screen.findByText("Hello world");
+  fireEvent.press(screen.getByText("PDF"));
+
+  const box = await screen.findByTestId("pdf-reader-box");
+  fireEvent(box, "layout", { nativeEvent: { layout: { x: 0, y: 300, width: 300, height: 0 } } });
+
+  // The bottom tab bar floats over the content, so the reader has to stop
+  // short of it: otherwise the foot of every page is behind the bar, and so
+  // is every tap meant for it.
+  const windowHeight = Dimensions.get("window").height;
+  const height = Number(screen.getByTestId("pdf-reader-height").props.children);
+  expect(height).toBe(windowHeight - 300 - 140);
+  expect(height).toBeGreaterThan(0);
 });
 
 test("Undo is offered over a PDF page, greyed out until something is marked", async () => {

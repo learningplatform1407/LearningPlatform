@@ -313,6 +313,16 @@ const CANVAS_READER = true;
 /** However little room is left, the canvas reader gets at least this. */
 const MIN_READER_HEIGHT = 320;
 
+/**
+ * The room the bottom tab bar needs. It is a notch floating over the
+ * content (`NotchTabBar`), so nothing else may use this space: the
+ * scrolling layout keeps it clear with padding, and the canvas reader --
+ * which is given a height rather than growing -- has to stop short of it by
+ * the same amount, or the foot of every page sits behind the bar and the
+ * taps meant for it reach the bar instead.
+ */
+const TAB_BAR_SPACE = 140;
+
 const VIEW_MODES = [
   { value: "text", label: "lesson.text" },
   { value: "pdf", label: "lesson.pdf" },
@@ -1969,7 +1979,7 @@ export default function LectureScreen() {
   // is no stale `true` to remember to clear on the way out.
   const canUndo = canvasReader && readerCanUndo;
   const readerHeight =
-    readerTop === null ? 0 : Math.max(MIN_READER_HEIGHT, windowHeight - readerTop - spacing.md);
+    readerTop === null ? 0 : Math.max(MIN_READER_HEIGHT, windowHeight - readerTop - TAB_BAR_SPACE);
 
   const { data: annotations = [] } = useQuery({
     queryKey: ["annotations", id],
@@ -2301,7 +2311,10 @@ export default function LectureScreen() {
           {activeTab === "flashcards" && <FlashcardsTab documentId={id} />}
 
           {canvasReader && readyLecturePdf && (
-            <View onLayout={(event) => setReaderTop(event.nativeEvent.layout.y)}>
+            <View
+              testID="pdf-reader-box"
+              onLayout={(event) => setReaderTop(event.nativeEvent.layout.y)}
+            >
               <PdfReader
                 ref={readerRef}
                 onUndoChange={setReaderCanUndo}
@@ -2986,7 +2999,7 @@ const useStyles = makeStyles((colors) => ({
     // (design.md §13: 50px side padding on a phone).
     paddingTop: 64,
     paddingHorizontal: 50,
-    paddingBottom: 140,
+    paddingBottom: TAB_BAR_SPACE,
     gap: spacing.md,
   },
   contentWithReviewBar: {

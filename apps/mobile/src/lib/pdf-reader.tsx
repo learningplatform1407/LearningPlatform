@@ -1,6 +1,6 @@
 import type { PageImageWidth } from "@lp/api-client";
 import type { LessonPageInk, PageHighlight, PageWord, Stroke, StrokePoint } from "@lp/contracts";
-import { clearHighlightRects, highlightIndex, PEN_SIZE_SCALE } from "@lp/ui";
+import { clearHighlightRects, highlightIndex, pageColors, PEN_SIZE_SCALE } from "@lp/ui";
 import { Canvas, Group, Image as SkiaImage, Path, RoundedRect } from "@shopify/react-native-skia";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -337,21 +337,39 @@ export function PdfReader({
   const strokePoints = useSharedValue<StrokePoint[]>([]);
   const erased = useSharedValue(false);
 
+  const inkKey = useCallback((page: number) => ["page-ink", documentId, page], [documentId]);
+
   const save = useMutation({
     mutationFn: (body: { page: number; ink: LessonPageInk }) =>
       getApiClient().updatePageInk(documentId, body.page, {
         strokes: body.ink.strokes,
         highlights: body.ink.highlights,
       }),
-    onError: () => onSaveError?.(),
+    // The server's answer replaces what was shown. It is the same ink
+    // almost always -- a save sends the whole page -- but it is also the
+    // repair for a race that has no other: a page that leaves the window
+    // and comes back while a save is in flight refetches, gets the state
+    // from *before* the save, and would otherwise show the mark as lost
+    // when the server has it.
+    onSuccess: (saved, { page }) => queryClient.setQueryData(inkKey(page), saved),
+    // And a save that fails has to take the change off the screen again,
+    // or the mark sits there looking stored and is gone the next time the
+    // lesson is opened. Refetching is how the page gets back to the truth.
+    onError: (_error, { page }) => {
+      void queryClient.invalidateQueries({ queryKey: inkKey(page) });
+      onSaveError?.();
+    },
   });
   const saveInk = save.mutate;
-  const inkKey = useCallback((page: number) => ["page-ink", documentId, page], [documentId]);
 
-  /** A page's ink as it stands, which an edit is worked out from. */
+  /**
+   * A page's ink as it stands, or `undefined` for a page whose ink has not
+   * arrived yet -- which is **not** the same as a page with no ink, and the
+   * difference matters: a change saved against an empty page replaces
+   * whatever is stored for it. An edit has to refuse rather than guess.
+   */
   const read = useCallback(
-    (page: number): LessonPageInk =>
-      queryClient.getQueryData<LessonPageInk>(inkKey(page)) ?? { strokes: [], highlights: [] },
+    (page: number) => queryClient.getQueryData<LessonPageInk>(inkKey(page)),
     [inkKey, queryClient],
   );
 
@@ -380,6 +398,23 @@ export function PdfReader({
     [onUndoChange, write],
   );
 
+  /**
+   * The same, for an edit that is simply "this page, changed" -- which is
+   * every edit except the eraser's, whose before is from earlier in the
+   * gesture. The guard lives here so no edit can forget it.
+   */
+  const editPage = useCallback(
+    (page: number, change: (ink: LessonPageInk) => LessonPageInk) => {
+      const before = read(page);
+      if (!before) {
+        onSaveError?.();
+        return;
+      }
+      edit(page, before, change(before));
+    },
+    [edit, onSaveError, read],
+  );
+
   const undo = useCallback(() => {
     const last = undoStack.current.pop();
     onUndoChange?.(undoStack.current.length > 0);
@@ -401,13 +436,12 @@ export function PdfReader({
   const addStroke = useCallback(
     (page: number, points: StrokePoint[], color: string, width: number) => {
       if (page < 0 || points.length < 2) return;
-      const before = read(page + 1);
-      edit(page + 1, before, {
-        ...before,
-        strokes: [...before.strokes, { color, width, points }],
-      });
+      editPage(page + 1, (ink) => ({
+        ...ink,
+        strokes: [...ink.strokes, { color, width, points }],
+      }));
     },
-    [edit, read],
+    [editPage],
   );
 
   // Erasing shows its work as the finger moves and saves once, when it
@@ -436,7 +470,7 @@ export function PdfReader({
 
   const startErase = useCallback(
     (page: number, x: number, y: number) => {
-      eraseFrom.current = read(page + 1);
+      eraseFrom.current = read(page + 1) ?? null;
       eraseAt(page, x, y);
     },
     [eraseAt, read],
@@ -448,7 +482,8 @@ export function PdfReader({
       eraseFrom.current = null;
       if (page < 0 || !erased.get() || !before) return;
       erased.set(false);
-      edit(page + 1, before, read(page + 1));
+      const after = read(page + 1);
+      if (after) edit(page + 1, before, after);
     },
     [edit, erased, read],
   );
@@ -595,17 +630,13 @@ export function PdfReader({
       const held = marked.current;
       if (!held || tool?.type !== "highlight") return;
       const rects = rectsForWords(runOf(held.letters, held.from, held.to));
-      const before = read(held.page + 1);
       // Cut out of the marks already there before adding this one: the
       // fills are translucent, so two left on top of each other mix into a
       // colour that is in no swatch instead of replacing one another.
-      edit(held.page + 1, before, {
-        ...before,
-        highlights: [
-          ...clearHighlightRects(before.highlights, rects),
-          { color: tool.color, rects },
-        ],
-      });
+      editPage(held.page + 1, (ink) => ({
+        ...ink,
+        highlights: [...clearHighlightRects(ink.highlights, rects), { color: tool.color, rects }],
+      }));
     })
     // The selection lives in a ref because a drag re-renders this
     // component -- each word covered is a new preview -- and the gesture
@@ -636,14 +667,22 @@ export function PdfReader({
     return inkPathData({ color: penColor, width: penWidth, points }, layout);
   });
 
-  // The first page's image is also what says how tall a page is. Taken
-  // once, from page 1 only: a document is laid out from one aspect, and
-  // changing it later would move every page under the reader.
-  const firstImage = images.get(sources[0]?.fit ?? "");
-  const firstPage = sources[0]?.page === 1 ? firstImage : undefined;
-  const reported =
-    firstPage && firstPage.width() > 0 ? firstPage.height() / firstPage.width() : null;
-  if (reported !== null && aspect === DEFAULT_ASPECT && reported !== aspect) setAspect(reported);
+  // How tall a page is, from the first image that arrives -- whichever page
+  // it belongs to, and deliberately not page 1. The scrolling reader keyed
+  // this to page 1 and a reader that opened part-way into a book never
+  // mounted it, so the whole column stayed A4 for ever; that was a review
+  // finding there and it is the same mistake here.
+  //
+  // Taken once. A document is laid out from one aspect, and changing it
+  // later moves every page under the reader.
+  const measured = useMemo(() => {
+    for (const { sharp, fit } of sources) {
+      const image = images.get(sharp) ?? images.get(fit);
+      if (image && image.width() > 0) return image.height() / image.width();
+    }
+    return null;
+  }, [sources, images]);
+  if (measured !== null && aspect === DEFAULT_ASPECT && measured !== aspect) setAspect(measured);
 
   // The accessibility tree the canvas cannot provide: one node per page,
   // laid out in document space and carried by the same transform, so it
@@ -727,8 +766,14 @@ export function PdfReader({
                         />
                       )),
                     )}
+                    {/* The run being dragged, in the neutral selection tint
+                        the scrolling reader and the text view both use --
+                        not the highlighter's own colour. `tool.color` is a
+                        colour *name* here ("green"), which is what the
+                        stored mark is keyed by, so drawing with it directly
+                        would be both the wrong value and the wrong design:
+                        a selection is a selection until it is committed. */}
                     {preview?.page === page - 1 &&
-                      tool?.type === "highlight" &&
                       preview.rects.map(([x0, y0, x1, y1], r) => (
                         <RoundedRect
                           key={`preview-${r}`}
@@ -737,8 +782,7 @@ export function PdfReader({
                           width={(x1 - x0) * layout.pageWidth}
                           height={(y1 - y0) * layout.pageHeight}
                           r={0}
-                          color={tool.color}
-                          opacity={0.5}
+                          color={pageColors.noteSelection}
                         />
                       ))}
                     {page_?.strokes.map((stroke, index_) => (
