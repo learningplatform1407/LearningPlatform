@@ -1,6 +1,6 @@
 import type { PageImageWidth } from "@lp/api-client";
 import type { PageHighlight, PageWord, Stroke, StrokePoint } from "@lp/contracts";
-import { clearHighlightRects, highlightIndex, pageColors, type PenSize } from "@lp/ui";
+import { clearHighlightRects, highlightIndex, pageColors } from "@lp/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,6 +19,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 
 import { getApiClient } from "@/lib/api-client";
 import { DrawingCanvas } from "@/lib/notebook-drawing-canvas";
+import type { PdfTool } from "@/lib/pdf-ink-edit";
 import {
   clampZoom,
   doubleTapZoom,
@@ -54,12 +55,9 @@ const FLAT_ABOVE_ZOOM = 1.5;
 // still carrying the old one -- not the token's own life.
 const AUTH_HEADER_STALE_MS = 5 * 60 * 1000;
 
-/** A tool from the lesson's tool notch, as it applies to a PDF page. */
-export type PdfTool =
-  | { type: "highlight"; color: string }
-  | { type: "pen"; color: string; size: PenSize }
-  | { type: "eraser" }
-  | null;
+// Defined with the ink it edits, and re-exported because this module's own
+// callers have always imported it from here.
+export type { PdfTool } from "@/lib/pdf-ink-edit";
 
 interface PdfLessonViewProps {
   documentId: string;

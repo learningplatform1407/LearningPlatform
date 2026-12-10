@@ -6,6 +6,7 @@ import {
   OVERSCAN_PAGES,
   pageToDocument,
   pageTop,
+  pointOnPage,
   pointToPage,
   visibleRange,
   zoomAbout,
@@ -243,5 +244,31 @@ describe("offsetBounds", () => {
     const bounds = offsetBounds(layout, 2, 300, 800);
     expect(clampTransform({ scale: 2, tx: -9999, ty: 0 }, layout, 300, 800).tx).toBe(bounds.minTx);
     expect(clampTransform({ scale: 2, tx: 9999, ty: 0 }, layout, 300, 800).tx).toBe(bounds.maxTx);
+  });
+});
+
+describe("pointOnPage", () => {
+  test("a stroke that runs off a page keeps writing in that page's units", () => {
+    const transform = fit();
+    // In the gap below page 3 (0-based), which still belongs to its stride.
+    const inTheGap = 3 * layout.stride + layout.pageHeight + 5;
+    expect(pointToPage(150, inTheGap, transform, layout).page).toBe(3);
+    expect(pointOnPage(150, inTheGap, 3, transform, layout).y).toBeGreaterThan(1);
+
+    // And well onto the next page, where re-deciding the page per point
+    // would restart the stroke at the top of page 4 instead of carrying on.
+    const ontoPage4 = 4 * layout.stride + 40;
+    expect(pointToPage(150, ontoPage4, transform, layout).page).toBe(4);
+    expect(pointOnPage(150, ontoPage4, 4, transform, layout).y).toBeLessThan(0.2);
+    expect(pointOnPage(150, ontoPage4, 3, transform, layout).y).toBeGreaterThan(1);
+  });
+
+  test("and it agrees with pointToPage on the page under the finger", () => {
+    const transform = fit();
+    const point = pointToPage(170, 2 * layout.stride + 40, transform, layout);
+    const on = pointOnPage(170, 2 * layout.stride + 40, point.page, transform, layout);
+
+    expect(on.x).toBeCloseTo(point.u, 10);
+    expect(on.y).toBeCloseTo(point.v, 10);
   });
 });

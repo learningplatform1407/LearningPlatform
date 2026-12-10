@@ -258,7 +258,32 @@ export interface PagePoint {
   v: number;
 }
 
-/** A touch in the canvas, as a point on a page. */
+/**
+ * A touch in the canvas, in the coordinates of one *particular* page.
+ *
+ * Which page matters, because a stroke belongs to the page it started on.
+ * Drawing off the bottom of page 3 has to keep writing in page 3's
+ * coordinates -- where y simply passes 1 -- rather than start reporting the
+ * top of page 4, which is what re-deciding the page per point would do. The
+ * page's own clip is what stops the overshoot being drawn.
+ */
+export function pointOnPage(
+  viewportX: number,
+  viewportY: number,
+  page: number,
+  transform: ReaderTransform,
+  layout: DocumentLayout,
+): { x: number; y: number } {
+  "worklet";
+  const documentX = (viewportX - transform.tx) / transform.scale;
+  const documentY = (viewportY - transform.ty) / transform.scale;
+  return {
+    x: layout.pageWidth > 0 ? (documentX - layout.marginWidth) / layout.pageWidth : 0,
+    y: layout.pageHeight > 0 ? (documentY - page * layout.stride) / layout.pageHeight : 0,
+  };
+}
+
+/** A touch in the canvas, as a point on whichever page is under it. */
 export function pointToPage(
   viewportX: number,
   viewportY: number,
@@ -266,15 +291,11 @@ export function pointToPage(
   layout: DocumentLayout,
 ): PagePoint {
   "worklet";
-  const documentX = (viewportX - transform.tx) / transform.scale;
   const documentY = (viewportY - transform.ty) / transform.scale;
-  const page = layout.stride > 0 ? Math.floor(documentY / layout.stride) : 0;
-  const clamped = Math.max(0, Math.min(Math.max(0, layout.pageCount - 1), page));
-  return {
-    page: clamped,
-    u: layout.pageWidth > 0 ? (documentX - layout.marginWidth) / layout.pageWidth : 0,
-    v: layout.pageHeight > 0 ? (documentY - clamped * layout.stride) / layout.pageHeight : 0,
-  };
+  const under = layout.stride > 0 ? Math.floor(documentY / layout.stride) : 0;
+  const page = Math.max(0, Math.min(Math.max(0, layout.pageCount - 1), under));
+  const on = pointOnPage(viewportX, viewportY, page, transform, layout);
+  return { page, u: on.x, v: on.y };
 }
 
 /** The reverse: a stored point, in document space, ready to be drawn. */

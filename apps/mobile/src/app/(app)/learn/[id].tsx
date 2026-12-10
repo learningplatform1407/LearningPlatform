@@ -2271,6 +2271,10 @@ export default function LectureScreen() {
                 documentId={id}
                 pageCount={readyLecturePdf.page_count}
                 height={readerHeight}
+                // The note tool never reaches a page: it is for the text
+                // view, and switching views puts it down.
+                tool={activeTool?.type === "note" ? null : activeTool}
+                onSaveError={saveFailed}
               />
             </View>
           )}

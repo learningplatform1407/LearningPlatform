@@ -19,6 +19,9 @@ import type { DocumentLayout } from "./pdf-reader-geometry";
  * same stroke, so ink does not move when the renderer changes.
  */
 export function inkPathData(stroke: Stroke, layout: DocumentLayout): string {
+  // A worklet: the stroke under the finger is built on the UI thread, as
+  // it is drawn, by exactly the same arithmetic as a stored one.
+  "worklet";
   let data = "";
   for (let index = 0; index < stroke.points.length; index += 1) {
     const point = stroke.points[index]!;
@@ -42,6 +45,6 @@ export function inkPathData(stroke: Stroke, layout: DocumentLayout): string {
  * far out as the reader goes -- but a floor that scales with the page is
  * the wrong floor, and this is the right place to say so.
  */
-export function inkStrokeWidth(stroke: Stroke, layout: DocumentLayout): number {
-  return Math.max(1, stroke.width * layout.pageWidth);
+export function inkStrokeWidth(width: number, layout: DocumentLayout): number {
+  return Math.max(1, width * layout.pageWidth);
 }

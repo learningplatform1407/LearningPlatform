@@ -56,11 +56,11 @@ describe("inkPathData", () => {
 
 describe("inkStrokeWidth", () => {
   test("a nib is a fraction of the page, in page units", () => {
-    expect(inkStrokeWidth(stroke([], 0.006), layout)).toBeCloseTo(1.32, 5);
-    expect(inkStrokeWidth(stroke([], 0.012), layout)).toBeCloseTo(2.64, 5);
+    expect(inkStrokeWidth(0.006, layout)).toBeCloseTo(1.32, 5);
+    expect(inkStrokeWidth(0.012, layout)).toBeCloseTo(2.64, 5);
   });
 
   test("never thinner than a hairline", () => {
-    expect(inkStrokeWidth(stroke([], 0.0001), layout)).toBe(1);
+    expect(inkStrokeWidth(0.0001, layout)).toBe(1);
   });
 });

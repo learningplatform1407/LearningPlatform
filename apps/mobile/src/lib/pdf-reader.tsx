@@ -1,8 +1,9 @@
 import type { PageImageWidth } from "@lp/api-client";
-import { highlightIndex } from "@lp/ui";
+import type { LessonPageInk, Stroke, StrokePoint } from "@lp/contracts";
+import { highlightIndex, PEN_SIZE_SCALE } from "@lp/ui";
 import { Canvas, Group, Image as SkiaImage, Path, RoundedRect } from "@shopify/react-native-skia";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PixelRatio, type LayoutChangeEvent, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -17,6 +18,7 @@ import Animated, {
 
 import { getApiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
+import { ERASER_RADIUS, eraseStrokesAtPoint, STROKE_WIDTH, type PdfTool } from "@/lib/pdf-ink-edit";
 import { inkPathData, inkStrokeWidth } from "@/lib/pdf-ink-path";
 import { usePageImages } from "@/lib/pdf-page-images";
 import {
@@ -24,6 +26,8 @@ import {
   documentLayout,
   offsetBounds,
   pageTop,
+  pointOnPage,
+  pointToPage,
   visibleRange,
   zoomAbout,
 } from "@/lib/pdf-reader-geometry";
@@ -54,6 +58,10 @@ export interface PdfReaderProps {
    * so this is a viewport and not the document's height.
    */
   height: number;
+  /** The lesson's tool notch, as it applies to a page. */
+  tool: PdfTool;
+  /** A mark was made and could not be saved. */
+  onSaveError?: () => void;
 }
 
 /** A4 until the first page's image says otherwise. */
@@ -74,7 +82,7 @@ interface ReaderView {
   rung: PageImageWidth;
 }
 
-export function PdfReader({ documentId, pageCount, height }: PdfReaderProps) {
+export function PdfReader({ documentId, pageCount, height, tool, onSaveError }: PdfReaderProps) {
   const { t } = useI18n();
   const styles = useStyles();
   const colors = useThemeColors();
@@ -223,7 +231,149 @@ export function PdfReader({ documentId, pageCount, height }: PdfReaderProps) {
       ty.set(withTiming(next.ty, { duration: ZOOM_MS }));
     });
 
-  const gesture = Gesture.Exclusive(doubleTap, Gesture.Simultaneous(pinch, pan));
+  const queryClient = useQueryClient();
+  const inkTool = tool?.type === "pen" || tool?.type === "eraser";
+  const penColor = tool?.type === "pen" ? tool.color : "#1D1F23";
+  const penWidth = tool?.type === "pen" ? STROKE_WIDTH * PEN_SIZE_SCALE[tool.size] : STROKE_WIDTH;
+
+  // The stroke being drawn: the page it started on, and its points so far
+  // in that page's units. Both on the UI thread, so the line follows the
+  // finger at the display's rate without React hearing about it.
+  const strokePage = useSharedValue(-1);
+  const strokePoints = useSharedValue<StrokePoint[]>([]);
+  const erased = useSharedValue(false);
+
+  const save = useMutation({
+    mutationFn: (body: { page: number; ink: LessonPageInk }) =>
+      getApiClient().updatePageInk(documentId, body.page, {
+        strokes: body.ink.strokes,
+        highlights: body.ink.highlights,
+      }),
+    onError: () => onSaveError?.(),
+  });
+  const saveInk = save.mutate;
+  const inkKey = useCallback((page: number) => ["page-ink", documentId, page], [documentId]);
+
+  // A finished stroke. The cache is written before the live stroke is let
+  // go, in the same tick, so the drawn line and the stored one swap over
+  // inside one commit rather than blinking between them.
+  const addStroke = useCallback(
+    (page: number, points: StrokePoint[], color: string, width: number) => {
+      if (page < 0 || points.length < 2) return;
+      const key = inkKey(page + 1);
+      const ink = queryClient.getQueryData<LessonPageInk>(key) ?? { strokes: [], highlights: [] };
+      const next = { ...ink, strokes: [...ink.strokes, { color, width, points }] };
+      queryClient.setQueryData(key, next);
+      saveInk({ page: page + 1, ink: next });
+    },
+    [inkKey, queryClient, saveInk],
+  );
+
+  // Erasing shows its work as the finger moves and saves once, when it
+  // lifts: a stroke erased in pieces is one edit, not twenty.
+  const eraseAt = useCallback(
+    (page: number, x: number, y: number) => {
+      const key = inkKey(page + 1);
+      const ink = queryClient.getQueryData<LessonPageInk>(key);
+      if (!ink) return;
+      const strokes = eraseStrokesAtPoint(ink.strokes, { x, y }, ERASER_RADIUS);
+      const count = (list: Stroke[]) => list.reduce((total, one) => total + one.points.length, 0);
+      if (count(strokes) === count(ink.strokes)) return;
+      erased.set(true);
+      queryClient.setQueryData(key, { ...ink, strokes });
+    },
+    [erased, inkKey, queryClient],
+  );
+
+  const commitErase = useCallback(
+    (page: number) => {
+      if (page < 0 || !erased.get()) return;
+      erased.set(false);
+      const ink = queryClient.getQueryData<LessonPageInk>(inkKey(page + 1));
+      if (ink) saveInk({ page: page + 1, ink });
+    },
+    [erased, inkKey, queryClient, saveInk],
+  );
+
+  const draw = Gesture.Pan()
+    // With a tool in hand a one-finger drag belongs to the tool; two
+    // fingers are still a zoom, because maxPointers lets this stand down.
+    .enabled(inkTool)
+    .maxPointers(1)
+    // A pen starts marking the instant it touches down, not after it has
+    // moved far enough to prove it is not a scroll.
+    .minDistance(0)
+    .onStart((event) => {
+      const at = pointToPage(
+        event.x,
+        event.y,
+        { scale: scale.get(), tx: tx.get(), ty: ty.get() },
+        layout,
+      );
+      strokePage.set(at.page);
+      if (tool?.type === "eraser") {
+        erased.set(false);
+        runOnJS(eraseAt)(at.page, at.u, at.v);
+        return;
+      }
+      strokePoints.set([{ x: at.u, y: at.v }]);
+    })
+    .onUpdate((event) => {
+      const page = strokePage.get();
+      if (page < 0) return;
+      // Mapped onto the page the stroke *started* on, so drawing off the
+      // bottom of one page keeps writing on it instead of jumping to the
+      // top of the next.
+      const on = pointOnPage(
+        event.x,
+        event.y,
+        page,
+        { scale: scale.get(), tx: tx.get(), ty: ty.get() },
+        layout,
+      );
+      if (tool?.type === "eraser") {
+        runOnJS(eraseAt)(page, on.x, on.y);
+        return;
+      }
+      strokePoints.modify((points) => {
+        points.push({ x: on.x, y: on.y });
+        return points;
+      });
+    })
+    .onEnd(() => {
+      const page = strokePage.get();
+      if (tool?.type === "eraser") {
+        runOnJS(commitErase)(page);
+        return;
+      }
+      runOnJS(addStroke)(page, strokePoints.get(), penColor, penWidth);
+    })
+    .onFinalize(() => {
+      // Whatever happened -- finished, cancelled by a system gesture, or
+      // the screen left -- nothing is left half-drawn.
+      strokePage.set(-1);
+      strokePoints.set([]);
+    });
+
+  // A race rather than a priority order: each of these activates on
+  // something the others do not, so none of them has to wait for another
+  // to fail first. Waiting is what makes a pen feel late.
+  const gesture = Gesture.Simultaneous(pinch, Gesture.Race(draw, doubleTap, pan));
+
+  /** Page-local, so the same rectangle clips every page -- and the stroke
+   * being drawn on one, which is what keeps ink off the gap below it. */
+  const pageClip = useMemo(
+    () => ({ x: 0, y: 0, width: layout.contentWidth, height: layout.pageHeight }),
+    [layout.contentWidth, layout.pageHeight],
+  );
+  const liveTransform = useDerivedValue(() => [
+    { translateY: pageTop(Math.max(0, strokePage.get()), layout) },
+  ]);
+  const livePath = useDerivedValue(() => {
+    const points = strokePoints.get();
+    if (strokePage.get() < 0 || points.length === 0) return "";
+    return inkPathData({ color: penColor, width: penWidth, points }, layout);
+  });
 
   // The header the images are fetched with. react-query's structural
   // sharing hands back the same object while the token is unchanged, so
@@ -299,7 +449,11 @@ export function PdfReader({ documentId, pageCount, height }: PdfReaderProps) {
                 const image = images.get(sharp) ?? images.get(fit);
                 const page_ = ink[index]?.data;
                 return (
-                  <Group key={page} transform={[{ translateY: pageTop(page - 1, layout) }]}>
+                  <Group
+                    key={page}
+                    transform={[{ translateY: pageTop(page - 1, layout) }]}
+                    clip={pageClip}
+                  >
                     <RoundedRect
                       x={0}
                       y={0}
@@ -353,7 +507,7 @@ export function PdfReader({ documentId, pageCount, height }: PdfReaderProps) {
                         path={inkPathData(stroke, layout)}
                         color={stroke.color}
                         style="stroke"
-                        strokeWidth={inkStrokeWidth(stroke, layout)}
+                        strokeWidth={inkStrokeWidth(stroke.width, layout)}
                         strokeCap="round"
                         strokeJoin="round"
                       />
@@ -361,6 +515,24 @@ export function PdfReader({ documentId, pageCount, height }: PdfReaderProps) {
                   </Group>
                 );
               })}
+
+              {/* The stroke under the finger, drawn above the pages and
+                  clipped to the one it belongs to. Built on the UI thread
+                  from the same arithmetic as a stored stroke, so it does
+                  not move when it becomes one -- and mounted only with a
+                  tool in hand, so reading costs nothing. */}
+              {inkTool && (
+                <Group transform={liveTransform} clip={pageClip}>
+                  <Path
+                    path={livePath}
+                    color={penColor}
+                    style="stroke"
+                    strokeWidth={inkStrokeWidth(penWidth, layout)}
+                    strokeCap="round"
+                    strokeJoin="round"
+                  />
+                </Group>
+              )}
             </Group>
           </Canvas>
         )}

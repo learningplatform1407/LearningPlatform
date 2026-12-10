@@ -11,6 +11,7 @@ import {
 import { Canvas, Path } from "@shopify/react-native-skia";
 import Svg, { Polyline } from "react-native-svg";
 
+import { ERASER_RADIUS, eraseStrokesAtPoint, STROKE_WIDTH } from "@/lib/pdf-ink-edit";
 import { radii, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { useI18n } from "@/lib/i18n";
@@ -33,14 +34,6 @@ export const NOTEBOOK_PEN_COLORS = [
   ...HIGHLIGHT_COLOR_NAMES.map((name, index) => ({ name, hex: pageColors.pens[index]! })),
 ];
 
-// The medium nib; the chosen size scales it.
-const STROKE_WIDTH = 0.006;
-
-// Normalized [0,1] hit radius for the eraser -- a touch point within this
-// distance of an existing stroke point removes it. Matches the web
-// DrawingCanvas's ERASER_RADIUS so the two feel the same.
-const ERASER_RADIUS = 0.02;
-
 /** The x range, in stored units, that the canvas's width covers. The whole
  * surface by default; a PDF page with writing margins passes a wider span,
  * so ink beside the page keeps page coordinates (see pdf-lesson-view). */
@@ -59,31 +52,6 @@ function strokePath(stroke: Stroke, width: number, height: number, span: XSpan):
         `${index === 0 ? "M" : "L"}${(point.x - span.from) * scale},${point.y * height}`,
     )
     .join(" ");
-}
-
-// Removes every point within `radius` of `point` from every stroke, then
-// splits each stroke's remaining points into separate strokes wherever a
-// removal broke a run -- erasing the middle of a stroke yields two shorter
-// strokes rather than one that jumps across the gap. A run of fewer than 2
-// points is dropped (a single point can't render a line).
-function eraseStrokesAtPoint(strokes: Stroke[], point: StrokePoint, radius: number): Stroke[] {
-  const result: Stroke[] = [];
-  for (const stroke of strokes) {
-    let run: StrokePoint[] = [];
-    for (const p of stroke.points) {
-      const dx = p.x - point.x;
-      const dy = p.y - point.y;
-      const hit = dx * dx + dy * dy <= radius * radius;
-      if (hit) {
-        if (run.length >= 2) result.push({ ...stroke, points: run });
-        run = [];
-      } else {
-        run.push(p);
-      }
-    }
-    if (run.length >= 2) result.push({ ...stroke, points: run });
-  }
-  return result;
 }
 
 interface DrawingCanvasProps {

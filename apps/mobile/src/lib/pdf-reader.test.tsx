@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
+import type { PdfTool } from "./pdf-ink-edit";
 import { clearPageImages } from "./pdf-page-images";
 import { PdfReader } from "./pdf-reader";
+import { inkStrokeWidth } from "./pdf-ink-path";
 import { documentLayout } from "./pdf-reader-geometry";
 
 // Reanimated, mocked by hand and only here.
@@ -79,10 +81,14 @@ jest.mock("react-native-reanimated", () => {
 // otherwise send it down.
 jest.mock("react-native-gesture-handler", () => {
   const actual = jest.requireActual("react-native-gesture-handler");
-  return {
-    ...actual,
-    GestureDetector: ({ children }: { children: React.ReactNode }) => children,
-  };
+  // Swapped through a proxy rather than a spread: spreading the module
+  // reads every export, including the deprecated ones, which warn.
+  return new Proxy(actual, {
+    get: (target, name) =>
+      name === "GestureDetector"
+        ? ({ children }: { children: React.ReactNode }) => children
+        : target[name as keyof typeof target],
+  });
 });
 
 const mockGetPageInk = jest.fn();
@@ -102,17 +108,24 @@ const WIDTH = 300;
 const HEIGHT = 800;
 const layout = documentLayout(WIDTH, 1.414, 8);
 
-function renderReader(pageCount = 8) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+let queries = client();
+
+function reader(pageCount = 8, tool: PdfTool = null) {
+  return (
     // A GestureDetector outside a root view throws: nothing below one would
     // ever be offered a gesture. The app mounts it in src/app/_layout.tsx.
     <GestureHandlerRootView>
-      <QueryClientProvider client={client}>
-        <PdfReader documentId="d1" pageCount={pageCount} height={HEIGHT} />
+      <QueryClientProvider client={queries}>
+        <PdfReader documentId="d1" pageCount={pageCount} height={HEIGHT} tool={tool} />
       </QueryClientProvider>
-    </GestureHandlerRootView>,
+    </GestureHandlerRootView>
   );
+}
+
+function renderReader(pageCount = 8, tool: PdfTool = null) {
+  queries = client();
+  return render(reader(pageCount, tool));
 }
 
 /** Gives the reader its width, which is what gives a page a size. */
@@ -240,4 +253,22 @@ test("a reader with no width draws nothing at all", () => {
 
   expect(screen.queryByTestId("skia-canvas")).toBeNull();
   expect(screen.queryByTestId("pdf-page-1")).toBeNull();
+});
+
+test("the stroke being drawn exists only while a tool is in hand", async () => {
+  renderReader(8, null);
+  await layOut();
+  await waitFor(() => expect(screen.getByTestId("pdf-page-1")).toBeTruthy());
+
+  // Nothing on any page, and no live stroke either: reading costs no paths.
+  expect(screen.queryAllByTestId("skia-path")).toHaveLength(0);
+
+  screen.rerender(reader(8, { type: "pen", color: "#D93636", size: "medium" }));
+  await waitFor(() => expect(screen.getAllByTestId("skia-path")).toHaveLength(1));
+
+  const live = screen.getAllByTestId("skia-path")[0]!;
+  expect(live.props.color).toBe("#D93636");
+  expect(live.props.style).toBe("stroke");
+  // Empty until the pen moves, and already the pen's own width.
+  expect(live.props.strokeWidth).toBeCloseTo(inkStrokeWidth(0.006, layout), 5);
 });
