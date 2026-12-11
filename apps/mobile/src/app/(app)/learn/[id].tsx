@@ -1838,6 +1838,8 @@ export default function LectureScreen() {
   // A mark being dragged (MarkableParagraph, or a PDF page): the lesson
   // stops scrolling under the finger until it lifts.
   const [marking, setMarking] = useState(false);
+  // A pinch zooming a PDF page: the lesson must not scroll under it.
+  const [zooming, setZooming] = useState(false);
   function setActiveTool(tool: ActiveTool) {
     setActiveToolState(tool);
     setMarking(false);
@@ -2098,9 +2100,11 @@ export default function LectureScreen() {
           scrollEventThrottle={32}
           // With the pen or eraser up on a PDF page, a drag draws or erases;
           // put the tool down to scroll.
-          // A mark being dragged locks it too, until the finger lifts.
+          // A mark being dragged locks it too, until the finger lifts, and
+          // so does a pinch zooming a page.
           scrollEnabled={
             !marking &&
+            !zooming &&
             !(
               activeTab === "lesson" &&
               lessonViewMode === "pdf" &&
@@ -2185,8 +2189,14 @@ export default function LectureScreen() {
               // text view, and switching views puts it down.
               tool={activeTool?.type === "note" ? null : activeTool}
               viewportTop={pdfScrollTop}
-              viewportHeight={windowHeight}
               onMarkingChange={setMarking}
+              onZoomingChange={setZooming}
+              // Zoom keeps the reader's place, which is also what keeps the
+              // page being read -- and so the mounted pages -- from moving.
+              onZoomCommit={(y) => {
+                setPdfScrollTop(y);
+                scrollRef.current?.scrollTo({ y, animated: false });
+              }}
               onSaveError={saveFailed}
             />
           )}
