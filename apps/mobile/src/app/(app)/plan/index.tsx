@@ -238,13 +238,6 @@ function ActivePlan({ plan }: { plan: LearningPlan }) {
       <ScreenHeader kicker={t("plan.title")} title={planTitle(plan)}>
         <View style={styles.headerLine}>
           <Text style={styles.hint}>
-            {/* A named plan still says what it covers. */}
-            {plan.name
-              ? `${formatBookList(
-                  plan.books.map((book) => book.title),
-                  t,
-                )} · `
-              : ""}
             {t("plan.range", {
               start: formatPlanDate(plan.start_date, language),
               end: formatPlanDate(plan.end_date, language),

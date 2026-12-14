@@ -315,9 +315,11 @@ function StartForm({ onStarted }: { onStarted: () => void }) {
   const api = getBrowserApiClient();
   const tags = useQuery({ queryKey: ["tags"], queryFn: () => api.listTags() });
   const [tagIds, setTagIds] = useState<string[]>([]);
-  const [questionCount, setQuestionCount] = useState(10);
+  // Kept as the text typed, as on mobile: a number state turns a cleared
+  // field into 0, which then sticks in front of whatever is typed next.
+  const [questionCountText, setQuestionCountText] = useState("10");
   const [timed, setTimed] = useState(false);
-  const [durationMinutes, setDurationMinutes] = useState(30);
+  const [durationText, setDurationText] = useState("30");
   const [revealMode, setRevealMode] = useState<"immediate" | "on_finish">("immediate");
   const [error, setError] = useState<string | null>(null);
 
@@ -336,6 +338,8 @@ function StartForm({ onStarted }: { onStarted: () => void }) {
     queryFn: () => api.getQuizAvailableCount(filter),
   });
   const availableCount = available.data?.available;
+  const questionCount = Number.parseInt(questionCountText, 10) || 0;
+  const durationMinutes = Number.parseInt(durationText, 10) || 0;
   const countInvalid = !(questionCount >= MIN_QUESTIONS && questionCount <= MAX_QUESTIONS);
   const durationInvalid =
     timed && !(durationMinutes >= MIN_MINUTES && durationMinutes <= MAX_MINUTES);
@@ -397,8 +401,8 @@ function StartForm({ onStarted }: { onStarted: () => void }) {
           type="number"
           min={1}
           max={100}
-          value={questionCount}
-          onChange={(event) => setQuestionCount(Number(event.target.value))}
+          value={questionCountText}
+          onChange={(event) => setQuestionCountText(event.target.value)}
           className="field w-auto"
         />
         {countInvalid && (
@@ -423,8 +427,8 @@ function StartForm({ onStarted }: { onStarted: () => void }) {
             type="number"
             min={1}
             max={240}
-            value={durationMinutes}
-            onChange={(event) => setDurationMinutes(Number(event.target.value))}
+            value={durationText}
+            onChange={(event) => setDurationText(event.target.value)}
             className="field w-auto"
           />
           {durationInvalid && (
