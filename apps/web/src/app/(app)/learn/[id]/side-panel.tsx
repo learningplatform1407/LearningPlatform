@@ -221,6 +221,13 @@ function NotebookPane({
   const [currentKey, setCurrentKey] = useState<string | null>(focusNoteId);
   // A new note not yet saved: text, or a drawing.
   const [draft, setDraft] = useState<"text" | "drawing" | null>(null);
+  // A new drawing saves itself as it's drawn, so it turns into a notebook
+  // entry while it's still on screen. Its editor keeps one key throughout
+  // (the draft's, then the entry's), so that switch never remounts it and
+  // loses what was drawn meanwhile.
+  const [drawingCount, setDrawingCount] = useState(0);
+  const draftDrawingKey = `new-drawing-${drawingCount}`;
+  const [adopted, setAdopted] = useState<{ id: string; key: string } | null>(null);
   // The t("lesson.panel.allNotes") list, and a note from elsewhere in the notebook opened
   // from it (it isn't one of this lesson's, so ‹ › don't step through it).
   const [listing, setListing] = useState(false);
@@ -258,6 +265,15 @@ function NotebookPane({
         entry,
       })),
   ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Once the new drawing's entry is in the list, it takes the draft's place.
+  if (
+    draft === "drawing" &&
+    adopted?.key === draftDrawingKey &&
+    entries.data?.some((entry) => entry.id === adopted.id)
+  ) {
+    setDraft(null);
+    setCurrentKey(adopted.id);
+  }
   if (draft)
     items.push({ key: "draft", kind: "draft", createdAt: "", drawing: draft === "drawing" });
 
@@ -321,20 +337,24 @@ function NotebookPane({
     setListing(false);
     setOutsideId(null);
     setDraft(kind);
+    if (kind === "drawing") setDrawingCount((count) => count + 1);
     setCurrentKey("draft");
     if (kind === "text") requestAnimationFrame(() => textareaRef.current?.focus());
   }
 
   function drawingSaved(id: string) {
-    setDraft(null);
-    setCurrentKey(id);
+    setAdopted({ id, key: draftDrawingKey });
   }
 
   function remove() {
     if (!current) return;
     if (current.kind === "anchored") onDeleteNote(current.annotation);
     if (current.kind === "entry") deleteEntry.mutate(current.entry.id);
-    if (current.kind === "draft") setDraft(null);
+    if (current.kind === "draft") {
+      // Already saved once, though not in the list yet: delete that entry too.
+      if (current.drawing && adopted?.key === draftDrawingKey) deleteEntry.mutate(adopted.id);
+      setDraft(null);
+    }
     if (outside) {
       setOutsideId(null);
       return;
@@ -492,13 +512,21 @@ function NotebookPane({
               {quote}
             </button>
           )}
-          {current.kind === "entry" && current.entry.type === "drawing" ? (
+          {(current.kind === "entry" && current.entry.type === "drawing") ||
+          (current.kind === "draft" && current.drawing) ? (
             <div className="flex-1 overflow-y-auto px-[18px] pt-2.5 pb-[80px]">
-              <DrawingEntryEditor key={current.entry.id} entry={current.entry} />
-            </div>
-          ) : current.kind === "draft" && current.drawing ? (
-            <div className="flex-1 overflow-y-auto px-[18px] pt-2.5 pb-[80px]">
-              <DrawingEntryEditor sourceDocumentId={documentId} onCreated={drawingSaved} />
+              <DrawingEntryEditor
+                key={
+                  current.kind === "draft"
+                    ? draftDrawingKey
+                    : adopted?.id === current.entry.id
+                      ? adopted.key
+                      : current.entry.id
+                }
+                entry={current.kind === "entry" ? current.entry : undefined}
+                sourceDocumentId={documentId}
+                onCreated={drawingSaved}
+              />
             </div>
           ) : (
             <textarea

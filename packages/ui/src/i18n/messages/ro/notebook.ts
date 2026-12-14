@@ -29,6 +29,7 @@ export const notebook: Messages["notebook"] = {
   clear: "Golește",
   canvas: "Pânză de desen",
   preview: "Previzualizarea desenului",
+  saveFailed: "Nu s-a putut salva. Se va încerca din nou la următoarea modificare.",
 };
 
 export const colors: Messages["colors"] = {

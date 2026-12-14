@@ -1905,7 +1905,7 @@ describe("LecturePage", () => {
     );
   });
 
-  test("a drawing can be started beside + and is only saved once drawn", async () => {
+  test("a drawing can be started beside +, and an empty one is never saved", async () => {
     getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
 
     renderPage();
@@ -1918,8 +1918,8 @@ describe("LecturePage", () => {
     const panel = screen.getByRole("complementary", { name: "Notebook and AI chat" });
     expect(within(panel).getByRole("toolbar", { name: "Drawing tools" })).toBeInTheDocument();
     expect(within(panel).getByText(/· Drawing/)).toBeInTheDocument();
-    // Nothing drawn yet, so there's nothing to save.
-    expect(within(panel).getByRole("button", { name: "Save" })).toBeDisabled();
+    // Saved as it's drawn, so there's no Save button.
+    expect(within(panel).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 
     // Thrown away like an empty text note: nothing was ever created.
     await user.click(within(panel).getByRole("button", { name: "Delete note" }));

@@ -141,10 +141,12 @@ export function NotificationBell() {
         )}
       </button>
 
+      {/* Never scrolls sideways: the bubbles slide in from the right, which
+          would otherwise flash a horizontal scrollbar as each one arrives. */}
       {showing && (
         <ul
           aria-label={t("notifications.bell")}
-          className="pointer-events-auto m-0 flex max-h-[calc(100vh-80px)] list-none flex-col items-end gap-xs overflow-y-auto p-0 pb-1"
+          className="pointer-events-auto m-0 flex max-h-[calc(100vh-80px)] list-none flex-col items-end gap-xs overflow-x-hidden overflow-y-auto p-0 pr-1 pb-2 pl-2"
         >
           {items.map((item) => (
             <NotificationBubble
@@ -187,7 +189,7 @@ function NotificationBubble({
   return (
     <li
       role="status"
-      className="flex w-[min(380px,calc(100vw-32px))] animate-[drawer-in-right_0.25s_ease] items-center gap-xs rounded-lg border border-border bg-background py-1.5 pr-1.5 pl-md shadow-bubble motion-reduce:animate-none"
+      className="flex w-[min(380px,calc(100vw-48px))] animate-[drawer-in-right_0.25s_ease] items-center gap-xs rounded-lg border border-border bg-background py-1.5 pr-1.5 pl-md shadow-bubble motion-reduce:animate-none"
     >
       <span className="h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden />
       <span className="min-w-0 flex-1 px-xs py-1 text-toc leading-snug font-bold text-foreground">

@@ -27,6 +27,7 @@ export const notebook = {
   clear: "Clear",
   canvas: "Drawing canvas",
   preview: "Drawing preview",
+  saveFailed: "Couldn't save. It will try again with your next change.",
 };
 
 /** Ink and marker colours, by their stored name. */

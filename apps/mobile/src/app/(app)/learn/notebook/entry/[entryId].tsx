@@ -65,7 +65,9 @@ export default function NotebookEntryScreen() {
       <NotebookEntryEditor
         entry={entry}
         type={isNewDrawing ? "drawing" : "text"}
-        onCreated={() => router.back()}
+        // A new drawing saves itself as it's drawn, so its first save is no
+        // reason to leave; a new text note's Save is.
+        onCreated={isNewDrawing ? undefined : () => router.back()}
         onDeleted={() => router.back()}
       />
     </ScrollView>

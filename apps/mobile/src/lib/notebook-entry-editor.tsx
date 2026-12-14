@@ -1,6 +1,7 @@
 import type { NotebookEntry, Stroke } from "@lp/contracts";
+import { createAutosaver, type Autosaver, type AutosaveStatus } from "@lp/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ComponentRef, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 
 import { getApiClient } from "@/lib/api-client";
@@ -161,20 +162,150 @@ export function NotebookEntryEditor({
   onCreated?: (id: string) => void;
   onDeleted?: () => void;
 }) {
+  const resolvedType: "text" | "drawing" = entry?.type ?? type;
+  if (resolvedType === "drawing") {
+    return (
+      <DrawingEntryEditor
+        entry={entry}
+        sourceDocumentId={sourceDocumentId}
+        onCreated={onCreated}
+        onDeleted={onDeleted}
+      />
+    );
+  }
+  return (
+    <TextEntryEditor
+      entry={entry}
+      sourceDocumentId={sourceDocumentId}
+      onCreated={onCreated}
+      onDeleted={onDeleted}
+    />
+  );
+}
+
+/** A drawing, saved as it's drawn -- there's no Save button. The mobile half
+ * of the web DrawingEntryEditor. It keeps working after its first save
+ * creates the entry, so a parent must not remount it then. */
+function DrawingEntryEditor({
+  entry,
+  sourceDocumentId,
+  onCreated,
+  onDeleted,
+}: {
+  entry?: NotebookEntry;
+  sourceDocumentId?: string;
+  onCreated?: (id: string) => void;
+  onDeleted?: () => void;
+}) {
+  const { t } = useI18n();
+  const styles = useStyles();
+  const queryClient = useQueryClient();
+  const [strokes, setStrokes] = useState<Stroke[]>(entry?.strokes ?? []);
+  const [status, setStatus] = useState<AutosaveStatus>("idle");
+  const [savedId, setSavedId] = useState(entry?.id ?? null);
+  // The latest props, read when a save lands rather than when the saver was
+  // made.
+  const latest = useRef({ onCreated, sourceDocumentId });
+  useEffect(() => {
+    latest.current = { onCreated, sourceDocumentId };
+  });
+
+  // Made on the first change, from an event handler, and kept for the
+  // editor's life: it holds the entry's id once the first save creates it.
+  const saverRef = useRef<Autosaver<Stroke[]> | null>(null);
+  function saver(): Autosaver<Stroke[]> {
+    saverRef.current ??= createAutosaver<Stroke[]>({
+      entryId: entry?.id ?? null,
+      isEmpty: (value) => value.length === 0,
+      create: (value) =>
+        getApiClient().createNotebookEntry({
+          type: "drawing",
+          strokes: value,
+          source_document_id: latest.current.sourceDocumentId,
+        }),
+      update: (id, value) => getApiClient().updateNotebookEntry(id, { strokes: value }),
+      onStatus: (next) => {
+        setStatus(next);
+        if (next === "saved") {
+          void queryClient.invalidateQueries({ queryKey: ["notebook-entries"] });
+        }
+      },
+      onCreated: (id) => {
+        setSavedId(id);
+        latest.current.onCreated?.(id);
+      },
+    });
+    return saverRef.current;
+  }
+
+  // Leaving the drawing saves what's waiting.
+  useEffect(() => () => void saverRef.current?.flush(), []);
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => getApiClient().deleteNotebookEntry(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["notebook-entries"] });
+      onDeleted?.();
+    },
+  });
+
+  return (
+    <View style={styles.editor}>
+      {entry && <NoteSource entry={entry} />}
+      <DrawingCanvas
+        strokes={strokes}
+        onChange={(next) => {
+          setStrokes(next);
+          saver().schedule(next);
+        }}
+      />
+      <View style={styles.actions}>
+        {savedId && onDeleted && (
+          <Pressable
+            style={[styles.button, styles.buttonDanger]}
+            onPress={() => deleteMutation.mutate(savedId)}
+            disabled={deleteMutation.isPending}
+            accessibilityRole="button"
+          >
+            <Text style={styles.buttonDangerText}>{t("common.delete")}</Text>
+          </Pressable>
+        )}
+        <Text style={styles.hint} accessibilityLiveRegion="polite">
+          {status === "saving"
+            ? t("common.saving")
+            : status === "saved"
+              ? t("common.saved")
+              : status === "error"
+                ? t("notebook.saveFailed")
+                : ""}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function TextEntryEditor({
+  entry,
+  sourceDocumentId,
+  onCreated,
+  onDeleted,
+}: {
+  entry?: NotebookEntry;
+  sourceDocumentId?: string;
+  onCreated?: (id: string) => void;
+  onDeleted?: () => void;
+}) {
   const { t } = useI18n();
   const styles = useStyles();
   const colors = useThemeColors();
   const queryClient = useQueryClient();
   const isNew = !entry;
-  const resolvedType: "text" | "drawing" = entry?.type ?? type;
 
   const [textDraft, setTextDraft] = useState<string | null>(null);
-  const [strokesDraft, setStrokesDraft] = useState<Stroke[] | null>(null);
   const [saved, setSaved] = useState(false);
 
   const textValue = textDraft ?? entry?.content ?? "";
-  const strokesValue = strokesDraft ?? entry?.strokes ?? [];
-  const canSave = resolvedType === "text" ? textValue.trim().length > 0 : strokesValue.length > 0;
+  const canSave = textValue.trim().length > 0;
   const bodyInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   // The note's first line doubles as its title (Apple Notes/Keep-style) —
@@ -197,17 +328,11 @@ export function NotebookEntryEditor({
 
   const createMutation = useMutation({
     mutationFn: () =>
-      resolvedType === "text"
-        ? getApiClient().createNotebookEntry({
-            type: "text",
-            content: textValue,
-            source_document_id: sourceDocumentId,
-          })
-        : getApiClient().createNotebookEntry({
-            type: "drawing",
-            strokes: strokesValue,
-            source_document_id: sourceDocumentId,
-          }),
+      getApiClient().createNotebookEntry({
+        type: "text",
+        content: textValue,
+        source_document_id: sourceDocumentId,
+      }),
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ["notebook-entries"] });
       onCreated?.(created.id);
@@ -215,11 +340,7 @@ export function NotebookEntryEditor({
   });
 
   const updateMutation = useMutation({
-    mutationFn: () =>
-      getApiClient().updateNotebookEntry(
-        entry!.id,
-        resolvedType === "text" ? { content: textValue } : { strokes: strokesValue },
-      ),
+    mutationFn: () => getApiClient().updateNotebookEntry(entry!.id, { content: textValue }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["notebook-entries"] });
       setSaved(true);
@@ -237,42 +358,32 @@ export function NotebookEntryEditor({
   return (
     <View style={styles.editor}>
       {entry && <NoteSource entry={entry} />}
-      {resolvedType === "text" ? (
-        <View style={styles.textBox}>
-          <TextInput
-            accessibilityLabel={t("notebook.noteTitle")}
-            style={styles.titleInput}
-            value={titleValue}
-            onChangeText={setTitle}
-            placeholder={t("notebook.noteTitle")}
-            placeholderTextColor={colors.mutedForeground}
-            returnKeyType="next"
-            onSubmitEditing={() => bodyInputRef.current?.focus()}
-            blurOnSubmit={false}
-          />
-          <LinedPaper>
-            <TextInput
-              ref={bodyInputRef}
-              accessibilityLabel={t("notebook.noteBody")}
-              style={styles.bodyInput}
-              value={bodyValue}
-              onChangeText={setBody}
-              placeholder={t("notebook.placeholder")}
-              placeholderTextColor={colors.mutedForeground}
-              multiline
-              scrollEnabled={false}
-            />
-          </LinedPaper>
-        </View>
-      ) : (
-        <DrawingCanvas
-          strokes={strokesValue}
-          onChange={(next) => {
-            setStrokesDraft(next);
-            setSaved(false);
-          }}
+      <View style={styles.textBox}>
+        <TextInput
+          accessibilityLabel={t("notebook.noteTitle")}
+          style={styles.titleInput}
+          value={titleValue}
+          onChangeText={setTitle}
+          placeholder={t("notebook.noteTitle")}
+          placeholderTextColor={colors.mutedForeground}
+          returnKeyType="next"
+          onSubmitEditing={() => bodyInputRef.current?.focus()}
+          blurOnSubmit={false}
         />
-      )}
+        <LinedPaper>
+          <TextInput
+            ref={bodyInputRef}
+            accessibilityLabel={t("notebook.noteBody")}
+            style={styles.bodyInput}
+            value={bodyValue}
+            onChangeText={setBody}
+            placeholder={t("notebook.placeholder")}
+            placeholderTextColor={colors.mutedForeground}
+            multiline
+            scrollEnabled={false}
+          />
+        </LinedPaper>
+      </View>
 
       <View style={styles.actions}>
         <Pressable
