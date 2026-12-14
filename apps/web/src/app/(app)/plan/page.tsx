@@ -128,7 +128,7 @@ function Today({ plan }: { plan: LearningPlan }) {
       {ahead && (lessons.length === 0 || lessons.every((lesson) => lesson.done)) && (
         <Link
           href={`/learn/${ahead.document_id}`}
-          className="mt-xs inline-block text-toc font-bold text-accent hover:underline"
+          className="mt-xs inline-block text-toc font-bold text-accent action-link"
         >
           {t("plan.studyAhead", { title: ahead.title })}
         </Link>
@@ -425,7 +425,7 @@ export default function PlanPage() {
       )}
       {plan && (
         <p className="mt-xl">
-          <Link href="/plan/new" className="text-toc font-bold text-accent hover:underline">
+          <Link href="/plan/new" className="text-toc font-bold text-accent action-link">
             {t("plan.createAnother")}
           </Link>
         </p>

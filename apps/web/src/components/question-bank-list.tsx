@@ -217,7 +217,7 @@ function QuestionCard({
           <button
             type="button"
             onClick={() => onSeeInLesson(question.id, reveal.source_quotes!)}
-            className="text-toc font-bold text-accent hover:underline"
+            className="text-toc font-bold text-accent action-link"
           >
             {t("questions.seeInLesson")}
           </button>

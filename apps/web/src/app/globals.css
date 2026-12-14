@@ -226,6 +226,19 @@
 }
 
 @layer base {
+  /* Tailwind v4 leaves buttons with the arrow cursor; every clickable thing
+     here shows the hand, as links already do. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select:not(:disabled),
+  summary,
+  label:has(> input[type="checkbox"]:not(:disabled)),
+  label:has(> input[type="radio"]:not(:disabled)),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled) {
+    cursor: pointer;
+  }
+
   html,
   body {
     background: var(--background);
@@ -298,6 +311,50 @@
 }
 
 /* Small uppercase label above a group (the design's TOC header / kicker). */
+/* An action that reads as a link: "Open plan", "View all", a name in a
+   sentence. No underline -- on hover it gets a soft pill behind it, the same
+   as a notification's "Answer it". The negative side margins cancel the
+   side padding, so the text stays where it was; only side margins are set,
+   so a link's own top or bottom margin still applies. */
+@utility action-link {
+  border-radius: 9999px;
+  padding-block: 2px;
+  padding-inline: 8px;
+  margin-inline: -8px;
+  transition: background-color 150ms;
+  &:hover {
+    background-color: var(--muted);
+  }
+}
+
+/* The same hover background for a link in the middle of a sentence (a
+   friend's name, the lesson they finished). No negative margins here: they
+   would pull the background over the neighbouring words. A little padding
+   of its own instead, so the background never touches them. */
+@utility action-link-inline {
+  border-radius: 5px;
+  padding-block: 1px;
+  padding-inline: 3px;
+  transition: background-color 150ms;
+  &:hover {
+    background-color: var(--muted);
+  }
+}
+
+/* The same pill on a title inside a larger link (a lesson row, the Continue
+   card), shown while the whole link is hovered. Rounded less, because a long
+   title wraps. */
+@utility action-link-in-group {
+  border-radius: 6px;
+  padding-block: 2px;
+  padding-inline: 8px;
+  margin-inline: -8px;
+  transition: background-color 150ms;
+  :where(.group):hover & {
+    background-color: var(--muted);
+  }
+}
+
 @utility label-caps {
   font-size: 12px;
   font-weight: 700;

@@ -535,7 +535,7 @@ export default function NewPlanPage() {
     <PageMain width="reading" className="pb-0">
       <PageHeader
         kicker={
-          <Link href="/plan" className="hover:underline">
+          <Link href="/plan" className="action-link">
             {t("plan.title")}
           </Link>
         }

@@ -25,7 +25,7 @@ export function LessonPlanFooter({ documentId }: { documentId: string }) {
       className="mt-xl flex flex-wrap items-center justify-between gap-sm border-t border-border pt-md"
     >
       <p className="m-0 text-toc text-muted-foreground">
-        <Link href="/plan" className="font-bold text-accent hover:underline">
+        <Link href="/plan" className="font-bold text-accent action-link">
           {t("plan.inPlan")}
         </Link>
         {lesson.book_title && ` · ${lesson.book_title}`}

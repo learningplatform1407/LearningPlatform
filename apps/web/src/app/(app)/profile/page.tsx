@@ -142,7 +142,7 @@ export default function ProfilePage() {
             <h2 className="label-caps m-0">{t("social.activity.title")}</h2>
             <Link
               href="/profile/people?tab=activity"
-              className="text-caption font-bold text-accent hover:underline"
+              className="text-caption font-bold text-accent action-link"
             >
               {t("social.activity.seeAll")}
             </Link>

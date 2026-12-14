@@ -175,7 +175,7 @@ export function NotePopover({
           save();
           onOpenInNotebook();
         }}
-        className="self-start px-md pt-0.5 pb-sm text-caption font-bold text-accent hover:underline"
+        className="mx-sm mt-0.5 mb-sm self-start rounded-full px-sm py-0.5 text-caption font-bold text-accent transition-colors hover:bg-muted"
       >
         {t("lesson.panel.openInNotebook")}
       </button>

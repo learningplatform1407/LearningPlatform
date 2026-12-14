@@ -36,7 +36,7 @@ export function DailyFollowing() {
             <UserAvatar url={user.avatar_url} name={user.display_name} size="sm" />
             <Link
               href={`/profile/${user.id}`}
-              className="min-w-0 flex-1 truncate text-sm font-bold text-foreground hover:underline"
+              className="min-w-0 flex-1 truncate text-sm font-bold text-foreground action-link"
             >
               {user.display_name ?? t("profile.unnamed")}
             </Link>
