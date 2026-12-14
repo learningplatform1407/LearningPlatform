@@ -1,12 +1,14 @@
 import uuid
 from collections.abc import Sequence
-from datetime import date
+from datetime import UTC, date, datetime
 
 from sqlalchemy import ColumnElement, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.common.errors import ApiError
+from app.notifications.constants import NotificationKind
+from app.notifications.writer import notify
 from app.social.constants import MAX_SEARCH_RESULTS, MIN_SEARCH_LENGTH
 from app.social.models import Follow
 from app.social.schemas import PublicProfileResponse, UserSummaryResponse
@@ -127,6 +129,10 @@ def follow_user(db: Session, viewer_id: uuid.UUID, user_id: uuid.UUID) -> None:
         db.flush()
     except IntegrityError:
         savepoint.rollback()
+    else:
+        savepoint.commit()
+        # Once per follower: unfollowing and following again doesn't ring twice.
+        notify(db, user_id, NotificationKind.NEW_FOLLOWER, str(viewer_id), now=datetime.now(UTC))
     db.commit()
 
 

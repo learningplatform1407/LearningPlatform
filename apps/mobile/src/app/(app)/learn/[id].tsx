@@ -1795,11 +1795,13 @@ function NotesModal({
                 onCreated={(id) => setView({ kind: "entry", entryId: id })}
               />
             )}
+            {/* Stays on the new drawing after its first autosave creates it:
+                switching to the entry would remount the canvas mid-drawing. */}
             {view.kind === "new-drawing" && (
               <NotebookEntryEditor
                 type="drawing"
                 sourceDocumentId={documentId}
-                onCreated={(id) => setView({ kind: "entry", entryId: id })}
+                onDeleted={() => setView({ kind: "list" })}
               />
             )}
             {view.kind === "entry" && selectedEntry && (

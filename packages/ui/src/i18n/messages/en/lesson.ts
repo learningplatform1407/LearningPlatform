@@ -172,6 +172,7 @@ export const lesson = {
     note: "Note",
     untitled: "Untitled",
     newNote: "New note",
+    newDrawing: "New drawing",
     addNoteMenu: "Add note",
     addNote: "Add a note",
     allNotes: "All notes",

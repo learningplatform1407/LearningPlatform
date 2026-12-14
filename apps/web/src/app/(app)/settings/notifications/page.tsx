@@ -51,7 +51,6 @@ export default function NotificationsSettingsPage() {
           />
           {t("settings.notifications.enable")}
         </label>
-        <p className="m-0 text-caption text-muted-foreground">{t("settings.autosaveHint")}</p>
 
         {write.isError && (
           <p role="alert" className="text-sm text-danger">

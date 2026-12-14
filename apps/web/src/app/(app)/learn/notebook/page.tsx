@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -14,11 +14,16 @@ import {
 } from "./notebook-entries";
 
 type Selection =
-  { kind: "entry"; entryId: string } | { kind: "new-text" } | { kind: "new-drawing" };
+  // `editorKey`: a drawing that was new until its first autosave keeps its
+  // editor's key, so becoming an entry doesn't remount it.
+  | { kind: "entry"; entryId: string; editorKey?: string }
+  | { kind: "new-text" }
+  | { kind: "new-drawing"; key: string };
 
 export default function NotebookPage() {
   const { t } = useI18n();
   const [selection, setSelection] = useState<Selection | null>(null);
+  const newDrawings = useRef(0);
   const entries = useNotebookEntries();
 
   if (entries.isPending) {
@@ -45,6 +50,13 @@ export default function NotebookPage() {
       ? notebookEntries.find((e) => e.id === selection.entryId)
       : undefined;
 
+  const drawingKey =
+    selection?.kind === "new-drawing"
+      ? selection.key
+      : selection?.kind === "entry" && (selection.editorKey || selectedEntry?.type === "drawing")
+        ? (selection.editorKey ?? selection.entryId)
+        : null;
+
   return (
     <main className="flex w-full">
       <nav
@@ -69,7 +81,10 @@ export default function NotebookPage() {
 
         <NewEntryButtons
           onNewText={() => setSelection({ kind: "new-text" })}
-          onNewDrawing={() => setSelection({ kind: "new-drawing" })}
+          onNewDrawing={() => {
+            newDrawings.current += 1;
+            setSelection({ kind: "new-drawing", key: `new-drawing-${newDrawings.current}` });
+          }}
         />
       </nav>
 
@@ -97,9 +112,6 @@ export default function NotebookPage() {
           {selection?.kind === "new-text" && (
             <TextEntryEditor onCreated={(id) => setSelection({ kind: "entry", entryId: id })} />
           )}
-          {selection?.kind === "new-drawing" && (
-            <DrawingEntryEditor onCreated={(id) => setSelection({ kind: "entry", entryId: id })} />
-          )}
           {selection?.kind === "entry" && selectedEntry?.type === "text" && (
             <TextEntryEditor
               key={selectedEntry.id}
@@ -107,10 +119,13 @@ export default function NotebookPage() {
               onDeleted={() => setSelection(null)}
             />
           )}
-          {selection?.kind === "entry" && selectedEntry?.type === "drawing" && (
+          {drawingKey && (
             <DrawingEntryEditor
-              key={selectedEntry.id}
+              key={drawingKey}
               entry={selectedEntry}
+              onCreated={(id) =>
+                setSelection({ kind: "entry", entryId: id, editorKey: drawingKey })
+              }
               onDeleted={() => setSelection(null)}
             />
           )}

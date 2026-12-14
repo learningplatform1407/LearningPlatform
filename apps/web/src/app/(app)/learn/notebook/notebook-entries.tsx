@@ -2,9 +2,10 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import type { NotebookEntry } from "@lp/contracts";
+import type { NotebookEntry, Stroke } from "@lp/contracts";
+import { createAutosaver, type Autosaver, type AutosaveStatus } from "@lp/ui";
 
 import { Button } from "@/components/button";
 import { getBrowserApiClient } from "@/lib/api-client.browser";
@@ -275,6 +276,66 @@ export function TextEntryEditor({
   );
 }
 
+/** Saves a drawing as it's drawn: a moment after each change, and on the way
+ * out. Returns the status line's state and the entry's id once it exists. */
+function useDrawingAutosave({
+  entryId,
+  sourceDocumentId,
+  onCreated,
+}: {
+  entryId: string | null;
+  sourceDocumentId?: string;
+  onCreated?: (id: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [status, setStatus] = useState<AutosaveStatus>("idle");
+  const [savedId, setSavedId] = useState(entryId);
+  // The latest props, read when a save lands rather than when the saver was
+  // made.
+  const latest = useRef({ onCreated, sourceDocumentId });
+  useEffect(() => {
+    latest.current = { onCreated, sourceDocumentId };
+  });
+
+  // Made on the first change, from an event handler, and kept for the
+  // editor's life: it holds the entry's id once the first save creates it.
+  const saverRef = useRef<Autosaver<Stroke[]> | null>(null);
+  function saver(): Autosaver<Stroke[]> {
+    saverRef.current ??= createAutosaver<Stroke[]>({
+      entryId,
+      isEmpty: (strokes) => strokes.length === 0,
+      create: (strokes) =>
+        getBrowserApiClient().createNotebookEntry({
+          type: "drawing",
+          strokes,
+          source_document_id: latest.current.sourceDocumentId,
+        }),
+      update: (id, strokes) => getBrowserApiClient().updateNotebookEntry(id, { strokes }),
+      onStatus: (next) => {
+        setStatus(next);
+        if (next === "saved") {
+          void queryClient.invalidateQueries({ queryKey: ["notebook-entries"] });
+        }
+      },
+      onCreated: (id) => {
+        setSavedId(id);
+        latest.current.onCreated?.(id);
+      },
+    });
+    return saverRef.current;
+  }
+
+  // Leaving the drawing (another note, closing the panel) saves what's waiting.
+  useEffect(() => () => void saverRef.current?.flush(), []);
+
+  return { status, savedId, schedule: (strokes: Stroke[]) => saver().schedule(strokes) };
+}
+
+/** A drawing, saved as it's drawn -- there's no Save button.
+ *
+ * A parent that shows the new drawing as a saved entry once it's created
+ * must keep this mounted (same `key`) across that switch, or the strokes
+ * drawn while the first save was in flight, and the undo history, are lost. */
 export function DrawingEntryEditor({
   entry,
   sourceDocumentId,
@@ -289,32 +350,14 @@ export function DrawingEntryEditor({
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const [strokes, setStrokes] = useState(entry?.strokes ?? []);
-  const [saved, setSaved] = useState(false);
-
-  const createMutation = useMutation({
-    mutationFn: () =>
-      getBrowserApiClient().createNotebookEntry({
-        type: "drawing",
-        strokes,
-        source_document_id: sourceDocumentId,
-      }),
-    onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: ["notebook-entries"] });
-      setSaved(true);
-      onCreated?.(created.id);
-    },
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: () => getBrowserApiClient().updateNotebookEntry(entry!.id, { strokes }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["notebook-entries"] });
-      setSaved(true);
-    },
+  const { status, savedId, schedule } = useDrawingAutosave({
+    entryId: entry?.id ?? null,
+    sourceDocumentId,
+    onCreated,
   });
 
   const deleteMutation = useMutation({
-    mutationFn: () => getBrowserApiClient().deleteNotebookEntry(entry!.id),
+    mutationFn: (id: string) => getBrowserApiClient().deleteNotebookEntry(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["notebook-entries"] });
       onDeleted?.();
@@ -328,29 +371,28 @@ export function DrawingEntryEditor({
         strokes={strokes}
         onChange={(next) => {
           setStrokes(next);
-          setSaved(false);
+          schedule(next);
         }}
       />
-      <div className="flex items-center gap-sm">
-        <Button
-          onClick={() => (entry ? updateMutation.mutate() : createMutation.mutate())}
-          disabled={createMutation.isPending || updateMutation.isPending || strokes.length === 0}
-          className="self-start"
-        >
-          {createMutation.isPending || updateMutation.isPending
-            ? t("common.saving")
-            : t("common.save")}
-        </Button>
-        {entry && (
+      <div className="flex min-h-8 items-center gap-sm">
+        {savedId && onDeleted && (
           <Button
             variant="danger"
-            onClick={() => deleteMutation.mutate()}
+            onClick={() => deleteMutation.mutate(savedId)}
             disabled={deleteMutation.isPending}
           >
             {t("common.delete")}
           </Button>
         )}
-        {saved && <span className="text-xs text-muted-foreground">{t("common.saved")}</span>}
+        <span role="status" className="text-xs text-muted-foreground">
+          {status === "saving"
+            ? t("common.saving")
+            : status === "saved"
+              ? t("common.saved")
+              : status === "error"
+                ? t("notebook.saveFailed")
+                : ""}
+        </span>
       </div>
     </div>
   );

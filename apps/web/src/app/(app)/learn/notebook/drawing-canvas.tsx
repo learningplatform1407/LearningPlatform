@@ -250,7 +250,7 @@ export function DrawingCanvas({
         <div
           role="toolbar"
           aria-label={t("notebook.drawingTools")}
-          className={`flex items-center gap-xs ${
+          className={`flex flex-wrap items-center gap-x-xs gap-y-sm ${
             // Overlay mode (explicit size, e.g. a PDF page) floats the
             // toolbar over the top-left corner of the canvas instead of
             // stacking it above -- stacking would push the canvas down by
@@ -279,7 +279,7 @@ export function DrawingCanvas({
           <div
             role="group"
             aria-label={t("notebook.penSizes")}
-            className="ml-sm flex items-center gap-[2px]"
+            className="flex items-center gap-[2px]"
           >
             {PEN_SIZES.map((size) => (
               <button
@@ -297,11 +297,7 @@ export function DrawingCanvas({
               </button>
             ))}
           </div>
-          <div
-            role="group"
-            aria-label={t("notebook.tool")}
-            className="ml-md flex items-center gap-xs"
-          >
+          <div role="group" aria-label={t("notebook.tool")} className="flex items-center gap-xs">
             <button
               type="button"
               aria-pressed={tool === "pen"}
@@ -323,7 +319,7 @@ export function DrawingCanvas({
             type="button"
             onClick={handleUndo}
             disabled={history.length === 0}
-            className="ml-md rounded-full border border-border bg-background px-3 py-1 text-caption font-bold text-foreground hover:bg-muted disabled:opacity-50"
+            className="rounded-full border border-border bg-background px-3 py-1 text-caption font-bold text-foreground hover:bg-muted disabled:opacity-50"
           >
             {t("notebook.undo")}
           </button>

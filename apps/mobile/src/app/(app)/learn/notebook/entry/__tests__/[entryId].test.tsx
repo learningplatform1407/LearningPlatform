@@ -121,6 +121,8 @@ test("new-drawing sentinel shows the drawing canvas instead of a text editor", a
   expect(await screen.findByText("‹ All notes")).toBeTruthy();
   expect(screen.getByLabelText("Drawing canvas")).toBeTruthy();
   expect(screen.queryByPlaceholderText("Write a new note...")).toBeNull();
+  // A drawing saves itself as it's drawn.
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 });
 
 test("‹ All notes goes back to the list", async () => {

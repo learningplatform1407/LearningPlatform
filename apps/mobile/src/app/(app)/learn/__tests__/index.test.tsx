@@ -1,5 +1,4 @@
 import type { DailyQuestion, DailyQuestionCalendar } from "@lp/api-client";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { router } from "expo-router";
@@ -120,12 +119,8 @@ beforeEach(async () => {
   mockGetActiveLearningPlan.mockReset().mockResolvedValue({ today: TODAY, plan: null });
   mockSetPlanLessonDone.mockReset();
   (router.push as jest.Mock).mockReset();
-  // The dismissal marker is a real in-memory AsyncStorage here, so it would
-  // otherwise leak between tests and silence the notice.
-  await AsyncStorage.clear();
-
-  // An empty bank by default: the quietest state, so a test that does not care
-  // about the question of the day sees no notice.
+  // An empty bank by default: the quietest state, for tests that don't care
+  // about the question of the day.
   mockGetDailyQuestion.mockResolvedValue(emptyBank());
   mockGetDailyQuestionCalendar.mockResolvedValue(calendar());
 });
@@ -206,122 +201,27 @@ test("shows the rest as Recently opened, excluding the Continue lesson", async (
   expect(screen.getAllByText("Most recent")).toHaveLength(1);
 });
 
-test("offers the question of the day even while the lessons query is still loading", async () => {
-  // The screen returns early for loading; the notice lives above it in the
-  // layout, so it does not wait for an unrelated query.
-  mockListRecentLessons.mockReturnValue(new Promise(() => {}));
-  mockGetDailyQuestion.mockResolvedValue(unanswered());
-
-  renderScreen();
-
-  expect(await screen.findByText("Question of the day available")).toBeTruthy();
-});
-
-test("offers today's unanswered question with a notice instead of opening it", async () => {
+test("the hub card opens today's question", async () => {
   mockListRecentLessons.mockResolvedValue([]);
   mockGetDailyQuestion.mockResolvedValue(unanswered());
-
-  renderScreen();
-
-  expect(await screen.findByText("Question of the day available")).toBeTruthy();
-  expect(screen.queryByText("Check answer")).toBeNull();
-
-  fireEvent.press(screen.getByText("Question of the day available"));
-
-  expect(await screen.findByText("Which of these are prime?")).toBeTruthy();
-  expect(screen.getByText("Check answer")).toBeTruthy();
-  // Opening it is the offer taken up: the marker is written, so the notice
-  // does not come back on the next visit.
-  await waitFor(async () => expect(await AsyncStorage.getItem("lp.qotd.dismissed")).toBe(TODAY));
-});
-
-test("a dismissed notice stays away for the day, even on a fresh mount", async () => {
-  mockListRecentLessons.mockResolvedValue([]);
-  mockGetDailyQuestion.mockResolvedValue(unanswered());
-
-  const first = renderScreen();
-  await screen.findByText("Question of the day available");
-
-  fireEvent.press(screen.getByLabelText("Dismiss for today"));
-  await waitFor(() => expect(screen.queryByText("Question of the day available")).toBeNull());
-  // Asserting the stored value, not that setItem was called: the official mock
-  // backs these with a real in-memory store, so the value is the behaviour.
-  await waitFor(async () => expect(await AsyncStorage.getItem("lp.qotd.dismissed")).toBe(TODAY));
-
-  // Navigating away and back is a fresh mount, which is exactly the case the
-  // stored marker exists to survive.
-  first.unmount();
-  renderScreen();
-
-  await screen.findByText("Library");
-  expect(screen.queryByText("Question of the day available")).toBeNull();
-  expect(screen.queryByText("Check answer")).toBeNull();
-});
-
-test("does not show the notice before the dismissal marker has been read", async () => {
-  mockListRecentLessons.mockResolvedValue([]);
-  mockGetDailyQuestion.mockResolvedValue(unanswered());
-  // Hold the marker read open. The API query can win this race — a warm
-  // response against a cold AsyncStorage — and an unread marker is
-  // `undefined`, which compares unequal to today's date. Without the
-  // isSuccess guard the notice would flash at someone who had already
-  // dismissed it today.
-  let release: (value: string | null) => void = () => {};
-  // AsyncStorage's official jest mock is built out of jest.fn()s, so
-  // jest.spyOn(...).mockRestore() here would hand back a *bare* mock and
-  // silently break the in-memory store for every test that follows. Swap the
-  // implementation and put the real one back by hand instead.
-  const getItem = AsyncStorage.getItem as jest.Mock;
-  const inMemoryGetItem = getItem.getMockImplementation();
-  getItem.mockReturnValue(
-    new Promise((resolve) => {
-      release = resolve;
-    }),
-  );
-
-  try {
-    renderScreen();
-    // The card proves today's question has arrived...
-    await screen.findByText("Answer today's question.");
-    // ...and the notice is still hidden, because the marker is unknown.
-    expect(screen.queryByText("Question of the day available")).toBeNull();
-
-    // Not suppressed, only deferred: once the marker says "not dismissed",
-    // the notice shows.
-    release(null);
-    expect(await screen.findByText("Question of the day available")).toBeTruthy();
-  } finally {
-    if (inMemoryGetItem) {
-      getItem.mockImplementation(inMemoryGetItem);
-    } else {
-      getItem.mockReset();
-    }
-  }
-});
-
-test("the hub card opens it after the notice was dismissed", async () => {
-  mockListRecentLessons.mockResolvedValue([]);
-  mockGetDailyQuestion.mockResolvedValue(unanswered());
-  await AsyncStorage.setItem("lp.qotd.dismissed", TODAY);
 
   renderScreen();
 
   await screen.findByText("Answer today's question.");
-  expect(screen.queryByText("Question of the day available")).toBeNull();
+  expect(screen.queryByText("Check answer")).toBeNull();
 
   fireEvent.press(screen.getByText("Question of the day"));
 
   expect(await screen.findByText("Check answer")).toBeTruthy();
 });
 
-test("offers no notice for a day that was already answered", async () => {
+test("shows a day that was already answered", async () => {
   mockListRecentLessons.mockResolvedValue([]);
   mockGetDailyQuestion.mockResolvedValue(answered());
 
   renderScreen();
 
   expect(await screen.findByText("Answered correctly, 2/2 points.")).toBeTruthy();
-  expect(screen.queryByText("Question of the day available")).toBeNull();
   expect(screen.queryByLabelText("Close")).toBeNull();
 });
 
@@ -331,7 +231,6 @@ test("stays quiet when the bank holds no question", async () => {
   renderScreen();
 
   expect(await screen.findByText("No question today.")).toBeTruthy();
-  expect(screen.queryByText("Question of the day available")).toBeNull();
   expect(screen.queryByLabelText("Close")).toBeNull();
 });
 
@@ -349,7 +248,6 @@ test("a past day that was not answered shows the question with no way to answer"
   } satisfies DailyQuestion);
 
   renderScreen();
-  // The bank is empty today, so there is no notice; the card is the way in.
   fireEvent.press(await screen.findByText("Question of the day"));
 
   fireEvent.press(await screen.findByLabelText("Friday, October 9, 2026: not answered"));
@@ -370,7 +268,7 @@ test("answering keeps the sheet open, showing the score and reasoning", async ()
   mockAnswerDailyQuestion.mockResolvedValue(answered());
 
   renderScreen();
-  fireEvent.press(await screen.findByText("Question of the day available"));
+  fireEvent.press(await screen.findByText("Question of the day"));
   await screen.findByText("Which of these are prime?");
 
   // By role, not by text: the calendar grid above also contains a cell
@@ -390,7 +288,7 @@ test("asks for every day the grid renders, not just the month", async () => {
   mockGetDailyQuestion.mockResolvedValue(unanswered());
 
   renderScreen();
-  fireEvent.press(await screen.findByText("Question of the day available"));
+  fireEvent.press(await screen.findByText("Question of the day"));
   await screen.findByText("Check answer");
 
   // Six weeks, so October's grid also shows 28–30 September and early
@@ -414,7 +312,6 @@ test("a padding day from a neighbouring month is pressable like any other", asyn
   } satisfies DailyQuestion);
 
   renderScreen();
-  // The bank is empty today, so there is no notice; the card is the way in.
   fireEvent.press(await screen.findByText("Question of the day"));
 
   fireEvent.press(await screen.findByLabelText("Tuesday, September 29, 2026: Answered correctly"));
@@ -423,32 +320,12 @@ test("a padding day from a neighbouring month is pressable like any other", asyn
   expect(await screen.findByText("Answers · correct — 2/2 points")).toBeTruthy();
 });
 
-test("opening an empty-bank day does not silence a question published later", async () => {
-  mockListRecentLessons.mockResolvedValue([]);
-
-  // The hub card still opens on a day with no question — it reports the
-  // emptiness — so closing it must not mark today as already offered.
-  const first = renderScreen();
-  fireEvent.press(await screen.findByText("Question of the day"));
-  await screen.findByText("There is no question today. Check back tomorrow.");
-  fireEvent.press(screen.getByLabelText("Close"));
-  await waitFor(() => expect(screen.queryByLabelText("Close")).toBeNull());
-  expect(await AsyncStorage.getItem("lp.qotd.dismissed")).toBeNull();
-  first.unmount();
-
-  // An admin publishes one later the same day.
-  mockGetDailyQuestion.mockResolvedValue(unanswered());
-  renderScreen();
-
-  expect(await screen.findByText("Question of the day available")).toBeTruthy();
-});
-
 test("a day the calendar has no row for is not pressable", async () => {
   mockListRecentLessons.mockResolvedValue([]);
   mockGetDailyQuestion.mockResolvedValue(unanswered());
 
   renderScreen();
-  fireEvent.press(await screen.findByText("Question of the day available"));
+  fireEvent.press(await screen.findByText("Question of the day"));
   await screen.findByText("Check answer");
 
   // Days are drawn on demand and never backfilled, so a past date with no row

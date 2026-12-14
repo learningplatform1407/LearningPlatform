@@ -124,7 +124,7 @@ describe("NotebookPage", () => {
     );
   });
 
-  test("creating a new drawing note calls createNotebookEntry with stroke data", async () => {
+  test("a new drawing saves itself with its stroke data", async () => {
     createNotebookEntry.mockResolvedValue({
       id: "n3",
       type: "drawing",
@@ -143,9 +143,10 @@ describe("NotebookPage", () => {
     fireEvent.pointerMove(canvas, { clientX: 30, clientY: 40, pressure: 0.5 });
     fireEvent.pointerUp(canvas, { clientX: 30, clientY: 40 });
 
-    await user.click(screen.getByRole("button", { name: "Save" }));
-
-    await waitFor(() => expect(createNotebookEntry).toHaveBeenCalledTimes(1));
+    // No Save button: the drawing saves itself a moment after the stroke.
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    await waitFor(() => expect(createNotebookEntry).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
     const [payload] = createNotebookEntry.mock.calls[0] as [{ type: string; strokes: unknown[] }];
     expect(payload.type).toBe("drawing");
     expect(payload.strokes).toHaveLength(1);

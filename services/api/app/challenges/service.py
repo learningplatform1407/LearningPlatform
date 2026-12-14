@@ -15,6 +15,8 @@ from app.challenges.schemas import (
     ChallengeResponse,
 )
 from app.common.errors import ApiError
+from app.notifications.constants import NotificationKind
+from app.notifications.writer import dismiss_subject, notify
 from app.quizzes.constants import TERMINAL_STATUSES, SessionStatus
 from app.quizzes.models import QuizSession, QuizSessionQuestion
 from app.quizzes.schemas import QuizSessionResponse
@@ -179,6 +181,8 @@ def create_challenge(
         raise ApiError(
             409, "already_challenged", "You already sent this exam to this person"
         ) from exc
+    notify(db, data.user_id, NotificationKind.CHALLENGE_RECEIVED, str(challenge.id), now=now)
+    db.commit()
     return _to_response(db, challenge, challenger_id)
 
 
@@ -241,6 +245,7 @@ def accept_challenge(
         now=now,
     )
     challenge.challengee_session_id = session.id
+    dismiss_subject(db, user_id, NotificationKind.CHALLENGE_RECEIVED, str(challenge.id), now=now)
     db.commit()
     return get_session(db, session.id, user_id)
 
@@ -252,5 +257,6 @@ def decline_challenge(
     challenge = _get_pending_incoming(db, challenge_id, user_id, now)
     challenge.status = ChallengeStatus.DECLINED
     challenge.completed_at = now
+    dismiss_subject(db, user_id, NotificationKind.CHALLENGE_RECEIVED, str(challenge.id), now=now)
     db.commit()
     return _to_response(db, challenge, user_id)

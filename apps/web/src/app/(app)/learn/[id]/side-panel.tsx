@@ -8,7 +8,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import type { Annotation, ExtractedContent, NotebookEntry } from "@lp/contracts";
 
 import { Dot } from "@/components/dot";
-import { PlusIcon, SparkleIcon, TrashIcon } from "@/components/icons";
+import { PenIcon, PlusIcon, SparkleIcon, TrashIcon } from "@/components/icons";
 import { NotchTabs } from "@/components/notch-tabs";
 import { getBrowserApiClient } from "@/lib/api-client.browser";
 import { useI18n } from "@/lib/i18n";
@@ -162,7 +162,7 @@ export function SidePanel({
 type NoteItem =
   | { key: string; kind: "anchored"; createdAt: string; annotation: Annotation }
   | { key: string; kind: "entry"; createdAt: string; entry: NotebookEntry }
-  | { key: "draft"; kind: "draft"; createdAt: string };
+  | { key: "draft"; kind: "draft"; createdAt: string; drawing: boolean };
 
 function quoteOf(blocks: ExtractedContent["blocks"], annotation: Annotation): string | null {
   const text = blocks[annotation.block_index]?.text;
@@ -219,7 +219,15 @@ function NotebookPane({
   const queryClient = useQueryClient();
   const entries = useNotebookEntries();
   const [currentKey, setCurrentKey] = useState<string | null>(focusNoteId);
-  const [hasDraft, setHasDraft] = useState(false);
+  // A new note not yet saved: text, or a drawing.
+  const [draft, setDraft] = useState<"text" | "drawing" | null>(null);
+  // A new drawing saves itself as it's drawn, so it turns into a notebook
+  // entry while it's still on screen. Its editor keeps one key throughout
+  // (the draft's, then the entry's), so that switch never remounts it and
+  // loses what was drawn meanwhile.
+  const [drawingCount, setDrawingCount] = useState(0);
+  const draftDrawingKey = `new-drawing-${drawingCount}`;
+  const [adopted, setAdopted] = useState<{ id: string; key: string } | null>(null);
   // The t("lesson.panel.allNotes") list, and a note from elsewhere in the notebook opened
   // from it (it isn't one of this lesson's, so ‹ › don't step through it).
   const [listing, setListing] = useState(false);
@@ -257,7 +265,17 @@ function NotebookPane({
         entry,
       })),
   ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  if (hasDraft) items.push({ key: "draft", kind: "draft", createdAt: "" });
+  // Once the new drawing's entry is in the list, it takes the draft's place.
+  if (
+    draft === "drawing" &&
+    adopted?.key === draftDrawingKey &&
+    entries.data?.some((entry) => entry.id === adopted.id)
+  ) {
+    setDraft(null);
+    setCurrentKey(adopted.id);
+  }
+  if (draft)
+    items.push({ key: "draft", kind: "draft", createdAt: "", drawing: draft === "drawing" });
 
   const index = Math.max(
     0,
@@ -296,7 +314,7 @@ function NotebookPane({
         source_document_id: documentId,
       }),
     onSuccess: (created) => {
-      setHasDraft(false);
+      setDraft(null);
       setCurrentKey(created.id);
       void queryClient.invalidateQueries({ queryKey: ["notebook-entries"] });
     },
@@ -315,19 +333,28 @@ function NotebookPane({
     setOutsideId(null);
   }
 
-  function newNote() {
+  function newNote(kind: "text" | "drawing") {
     setListing(false);
     setOutsideId(null);
-    setHasDraft(true);
+    setDraft(kind);
+    if (kind === "drawing") setDrawingCount((count) => count + 1);
     setCurrentKey("draft");
-    requestAnimationFrame(() => textareaRef.current?.focus());
+    if (kind === "text") requestAnimationFrame(() => textareaRef.current?.focus());
+  }
+
+  function drawingSaved(id: string) {
+    setAdopted({ id, key: draftDrawingKey });
   }
 
   function remove() {
     if (!current) return;
     if (current.kind === "anchored") onDeleteNote(current.annotation);
     if (current.kind === "entry") deleteEntry.mutate(current.entry.id);
-    if (current.kind === "draft") setHasDraft(false);
+    if (current.kind === "draft") {
+      // Already saved once, though not in the list yet: delete that entry too.
+      if (current.drawing && adopted?.key === draftDrawingKey) deleteEntry.mutate(adopted.id);
+      setDraft(null);
+    }
     if (outside) {
       setOutsideId(null);
       return;
@@ -349,7 +376,7 @@ function NotebookPane({
     } else if (text.trim()) {
       createEntry.mutate(text);
     } else {
-      setHasDraft(false);
+      setDraft(null);
       setCurrentKey(items[index - 1]?.key ?? null);
     }
   }
@@ -358,7 +385,8 @@ function NotebookPane({
   const kindLabel =
     current?.kind === "anchored"
       ? t("lesson.panel.noteOnPassage")
-      : current?.kind === "entry" && current.entry.type === "drawing"
+      : (current?.kind === "entry" && current.entry.type === "drawing") ||
+          (current?.kind === "draft" && current.drawing)
         ? t("lesson.panel.drawing")
         : t("lesson.panel.note");
 
@@ -484,9 +512,21 @@ function NotebookPane({
               {quote}
             </button>
           )}
-          {current.kind === "entry" && current.entry.type === "drawing" ? (
+          {(current.kind === "entry" && current.entry.type === "drawing") ||
+          (current.kind === "draft" && current.drawing) ? (
             <div className="flex-1 overflow-y-auto px-[18px] pt-2.5 pb-[80px]">
-              <DrawingEntryEditor key={current.entry.id} entry={current.entry} />
+              <DrawingEntryEditor
+                key={
+                  current.kind === "draft"
+                    ? draftDrawingKey
+                    : adopted?.id === current.entry.id
+                      ? adopted.key
+                      : current.entry.id
+                }
+                entry={current.kind === "entry" ? current.entry : undefined}
+                sourceDocumentId={documentId}
+                onCreated={drawingSaved}
+              />
             </div>
           ) : (
             <textarea
@@ -510,14 +550,22 @@ function NotebookPane({
         </>
       )}
 
-      <Dot
-        aria-label={t("lesson.panel.newNote")}
-        title={t("lesson.panel.newNote")}
-        onClick={newNote}
-        className="absolute bottom-[18px] left-[18px]"
-      >
-        <PlusIcon size={22} />
-      </Dot>
+      <div className="absolute bottom-[18px] left-[18px] flex gap-2">
+        <Dot
+          aria-label={t("lesson.panel.newNote")}
+          title={t("lesson.panel.newNote")}
+          onClick={() => newNote("text")}
+        >
+          <PlusIcon size={22} />
+        </Dot>
+        <Dot
+          aria-label={t("lesson.panel.newDrawing")}
+          title={t("lesson.panel.newDrawing")}
+          onClick={() => newNote("drawing")}
+        >
+          <PenIcon size={19} />
+        </Dot>
+      </div>
       <button
         type="button"
         aria-pressed={listing}

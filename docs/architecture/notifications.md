@@ -1,0 +1,55 @@
+# Notifications (the bell)
+
+A bell in the top-right corner of every screen, on web and mobile. Each open
+notification shows under it as a bubble, newest on top. A learner closes one
+with its ×, by following its action, or all at once with **Clear all**.
+Backend: `services/api/app/notifications/`, API `/v1/me/notifications`.
+
+## What rings it
+
+| Kind                 | When                                               | Action             |
+| -------------------- | -------------------------------------------------- | ------------------ |
+| `daily_question`     | Today's question exists and is unanswered          | Opens the question |
+| `challenge_received` | Someone sends you an exam challenge                | Exams              |
+| `new_follower`       | Someone (with a public profile) follows you        | Their profile      |
+| `announcement`       | An admin posts to the Feed                         | Feed               |
+| `plan_today`         | Your active plan has lessons left today            | Plan               |
+| `plan_replanned`     | Your plan moved overdue lessons to the coming days | Plan               |
+
+## Decisions
+
+1. **Server-side, not per device.** Closing a notification on the web closes
+   it on the phone. It replaced the question of the day's client-side
+   "dismissed today" marker.
+2. **Two ways in.**
+   - Things **another person** does (a challenge, a follow) are written when
+     they happen, through `app/notifications/writer.py`. That module imports
+     only the model, so challenges and social can call it without pulling in
+     the bell's read path.
+   - Things **the calendar** does (a new day's question, today's plan
+     lessons, a re-plan), and **announcements**, are written lazily when the
+     bell is read. There is no scheduler, the same reason the question of the
+     day is drawn on first read and plans re-plan on read. Announcements go to
+     everyone, so handing them out on read avoids writing one row per learner
+     per post.
+3. **Once per (user, kind, subject).** `subject` is what the notification is
+   about: a challenge id, a follower id, a post id, a date, or a plan and a
+   date. A unique index enforces it, so a closed notification is not brought
+   back by the next read, and following, unfollowing and following again does
+   not ring twice.
+4. **Closing keeps the row** (`dismissed_at`), which is what makes rule 3
+   work.
+5. **Stale ones close themselves.** Yesterday's question and plan
+   notifications close when the day changes. Today's question closes once it
+   is answered or opened. A challenge closes when it is accepted or declined.
+6. **Read now, not stored.** Names and titles are read when the bell is
+   listed, so a renamed learner or an edited post shows its current text. A
+   notification whose subject is gone (a deleted post, a follower who went
+   private) is left out.
+7. **Announcements since joining, up to 14 days back.** A new account isn't
+   greeted with the whole archive.
+8. **The Notifications setting controls pop-ups.** With it off, the bell still
+   counts and lists, but the bubbles don't open on their own.
+9. **No push yet.** The clients refetch every minute and on focus. Push
+   notifications are a later step.
+10. **Not over the lesson reader**, whose top edge belongs to its own notch.

@@ -55,6 +55,7 @@ import type {
   LecturePdf,
   UpsertLecturePdfRequest,
   ActivityEvent,
+  AppNotification,
   Challenge,
   ChallengeCreateRequest,
   ActiveLearningPlan,
@@ -602,6 +603,11 @@ export function createApiClient(config: ApiClientConfig) {
       const suffix = query.size ? `?${query}` : "";
       return request<ActivityEvent[]>(`/v1/me/activity${suffix}`);
     },
+    listNotifications: () => request<AppNotification[]>("/v1/me/notifications"),
+    dismissNotification: (id: string) =>
+      request<void>(`/v1/me/notifications/${id}/dismiss`, { method: "POST" }),
+    dismissAllNotifications: () =>
+      request<void>("/v1/me/notifications/dismiss-all", { method: "POST" }),
     createChallenge: (data: ChallengeCreateRequest) =>
       request<Challenge>("/v1/challenges", { method: "POST", body: JSON.stringify(data) }),
     listChallenges: () => request<Challenge[]>("/v1/me/challenges"),

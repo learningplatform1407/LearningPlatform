@@ -20,8 +20,9 @@ mostly their consequences.
 2. **Mobile gets a card on the Learn hub** opening the same overlay, rather
    than a rail it has no room for.
 3. **Answering does not touch `question_progress`.**
-4. **Auto-open once a day while unanswered**, with the dismissal remembered
-   client-side.
+4. **Offered once a day while unanswered**, through the bell
+   ([notifications.md](./notifications.md)). It started as an auto-open, then
+   a top-right notice with a client-side dismissal marker; both are gone.
 5. **Admin override covers today and future only**, and today only while
    nobody has answered.
 6. **The override lives on a page under `/admin`**, not inline in the overlay.
@@ -290,45 +291,17 @@ added to the success branch alone would vanish during loading and errors, and
 would not mount until an unrelated query resolved — delaying the auto-open
 behind it.
 
-### The dismissal rule
+### Offering today's question
 
-The question "is this the first time today?" is never asked directly. One
-marker holds the **server's** date, and the widget offers itself while that
-differs from `server_today`. The marker invalidates itself the moment the
-institution day rolls over, so there is nothing to expire and no device clock
-involved; "answered on another device" is handled for free, because `attempt`
-comes from the server.
+Today's question is offered as a `daily_question` notification in the bell,
+written the first time the bell is read that day and closed when the learner
+answers, opens it (from the bell, the Learn rail or the card), or closes it.
+The bell is server-side, so "dealt with on another device" carries over. See
+[notifications.md](./notifications.md).
 
-Auto-open is a **derivation**, not state written from an effect, latched the
-moment the reader takes control — by opening a day, by closing one, or by
-**answering**. That last one is not an optimisation: answering invalidates the
-query, `attempt` comes back non-null, and without the latch the overlay would
-close on the learner before they could read the score they just earned. A test
-on each platform pins it.
-
-Closing writes the marker **whichever day is on screen**, because the marker
-means "today's question has been offered" rather than "this exact day was
-closed". Mobile needs that reading, since its calendar sits inside the sheet
-and browsing to a past day before closing is reachable there.
-
-With one carve-out: closing writes nothing when today has **no** question. The
-card is still openable on an empty-bank day — it is what reports the emptiness
-— and marking today from there would suppress the auto-open if an admin
-published a question later the same day. With that exception in place, every
-path where auto-open was wanted does resolve before any calendar tap is
-possible, so closing cannot suppress an offer that had not happened.
-
-Storage is a convenience and never correctness: every read and write is
-`try/catch`-wrapped, since Safari in private mode throws on `setItem` and a
-cleared profile reads back empty. The worst outcome is the widget offering
-itself once more — which is also why closing latches on an _explicit_ flag
-rather than on the write having succeeded.
-
-Web reads the marker through `useSyncExternalStore`, whose server snapshot is
-"nothing dismissed"; mobile reads it through react-query because AsyncStorage
-is async, which needs an extra guard against offering the sheet while the
-marker is still unread — the API query can win that race, and an unread marker
-compares unequal to every date.
+The overlay itself no longer opens on its own. An earlier version kept a
+client-side marker (the server's date in `localStorage` / AsyncStorage) to
+offer the question once a day; the bell replaced it.
 
 ### The modal
 

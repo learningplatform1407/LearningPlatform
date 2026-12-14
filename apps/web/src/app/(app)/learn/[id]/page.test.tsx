@@ -1905,6 +1905,28 @@ describe("LecturePage", () => {
     );
   });
 
+  test("a drawing can be started beside +, and an empty one is never saved", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+
+    renderPage();
+    await screen.findByText(para("Hello world"));
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Notebook and AI chat" }));
+    await user.click(await screen.findByRole("button", { name: "New drawing" }));
+
+    const panel = screen.getByRole("complementary", { name: "Notebook and AI chat" });
+    expect(within(panel).getByRole("toolbar", { name: "Drawing tools" })).toBeInTheDocument();
+    expect(within(panel).getByText(/· Drawing/)).toBeInTheDocument();
+    // Saved as it's drawn, so there's no Save button.
+    expect(within(panel).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+
+    // Thrown away like an empty text note: nothing was ever created.
+    await user.click(within(panel).getByRole("button", { name: "Delete note" }));
+    expect(within(panel).queryByRole("toolbar", { name: "Drawing tools" })).not.toBeInTheDocument();
+    expect(createNotebookEntry).not.toHaveBeenCalled();
+  });
+
   test("the edge button opens and closes the panel, and Chat AI says it's coming soon", async () => {
     getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
 
