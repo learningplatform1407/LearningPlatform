@@ -6,6 +6,7 @@ import { Text, useWindowDimensions, View } from "react-native";
 import { usePendingChallengeCount } from "@/lib/challenges";
 import { DailyQuestionProvider } from "@/lib/daily-question-overlay";
 import { useI18n } from "@/lib/i18n";
+import { NotificationBell } from "@/lib/notifications";
 import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 
 import type { DrawerContentComponentProps } from "expo-router/drawer";
@@ -96,6 +97,7 @@ export default function AppLayout() {
   return (
     <DailyQuestionProvider>
       <AppNavigator />
+      <NotificationBell />
     </DailyQuestionProvider>
   );
 }

@@ -177,6 +177,7 @@ export const lesson: Messages["lesson"] = {
     note: "Notiță",
     untitled: "Fără titlu",
     newNote: "Notiță nouă",
+    newDrawing: "Desen nou",
     addNoteMenu: "Adaugă notiță",
     addNote: "Adaugă o notiță",
     allNotes: "Toate notițele",

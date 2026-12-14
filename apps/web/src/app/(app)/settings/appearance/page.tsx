@@ -61,7 +61,6 @@ export default function AppearanceSettingsPage() {
             className="w-fit"
           />
           <p className="text-caption text-muted-foreground">{t("settings.appearance.hintWeb")}</p>
-          <p className="m-0 text-caption text-muted-foreground">{t("settings.autosaveHint")}</p>
         </div>
 
         {write.isError && (

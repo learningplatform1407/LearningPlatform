@@ -35,6 +35,9 @@ the system grows.
   part of a book: what counts as done, why days are stored rather than
   computed, how falling behind re-spreads the lessons left (lazily, on read),
   and why the module is not `app/plans` (that is subscriptions).
+- [`notifications.md`](./notifications.md) — the bell: which events ring it,
+  why people's actions are written when they happen but calendar events and
+  announcements are written lazily on read, and why closing keeps the row.
 - [`lecture-pdf-ink.md`](./lecture-pdf-ink.md) — the official reference PDF a
   lesson carries alongside its lecture text, and per-learner freehand ink on
   it. Records why it is a separate table rather than a `DocumentVersion`

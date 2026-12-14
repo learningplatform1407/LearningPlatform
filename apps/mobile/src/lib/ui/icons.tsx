@@ -171,6 +171,13 @@ export const ChevronDownIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const BellIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <Path d="M6 9a6 6 0 0 1 12 0c0 5 2 7 2 7H4s2-2 2-7" />
+    <Path d="M10 20a2 2 0 0 0 4 0" />
+  </Icon>
+);
+
 export const MenuIcon = (p: IconProps) => (
   <Icon {...p}>
     <Path d="M4 7h16M4 12h16M4 17h16" />

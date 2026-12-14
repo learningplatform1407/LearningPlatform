@@ -469,16 +469,6 @@ export const SETTINGS_SECTIONS = [
 
 export type SettingsSectionKey = (typeof SETTINGS_SECTIONS)[number];
 
-/** Which sections write as you go, and so earn the autosave note. Profile
- * holds text fields and keeps its Save button; Account's actions and
- * Billing's placeholder save nothing at all. */
-const AUTOSAVES: ReadonlySet<SettingsSectionKey> = new Set([
-  "privacy",
-  "notifications",
-  "languages",
-  "appearance",
-]);
-
 function SectionBody({ section, me }: { section: SettingsSectionKey; me: MeResponse }) {
   switch (section) {
     case "account":
@@ -507,7 +497,6 @@ function SettingsGroup({ section, me }: { section: SettingsSectionKey; me: MeRes
       <Text style={styles.groupHeading} accessibilityRole="header">
         {t(`settings.sections.${section}`)}
       </Text>
-      {AUTOSAVES.has(section) && <Text style={styles.hint}>{t("settings.autosaveHint")}</Text>}
       <SectionBody section={section} me={me} />
     </View>
   );
@@ -565,7 +554,6 @@ function SectionShell({
       keyboardShouldPersistTaps="handled"
     >
       <ScreenHeader kicker={t("settings.title")} title={t(`settings.sections.${section}`)} />
-      {AUTOSAVES.has(section) && <Text style={styles.hint}>{t("settings.autosaveHint")}</Text>}
       {children}
     </ScrollView>
   );

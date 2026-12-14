@@ -149,6 +149,14 @@ classDiagram
         +UUID subject_id
         +json payload
     }
+    class Notification {
+        +UUID id
+        +UUID user_id
+        +string kind
+        +string subject
+        +json payload
+        +datetime dismissed_at
+    }
     class LearningPlan {
         +UUID id
         +UUID user_id
@@ -422,6 +430,7 @@ classDiagram
     Profile "1" -- "*" Challenge : challenger / challengee, mutual follows only
     QuizSession "1" -- "*" Challenge : source (CASCADE); answer (SET NULL)
 
+    Profile "1" -- "*" Notification : CASCADE; one per kind and subject
     Profile "1" -- "*" LearningPlan : CASCADE, one active at a time
     LearningPlan "1" -- "*" LearningPlanLesson : CASCADE
     Document "1" -- "*" LearningPlanLesson : CASCADE

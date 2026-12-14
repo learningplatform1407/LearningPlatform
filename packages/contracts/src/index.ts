@@ -3,6 +3,8 @@ import type { z } from "zod";
 import type {
   accountSettingsSchema,
   activityEventSchema,
+  notificationKindSchema,
+  notificationSchema,
   annotationCreateRequestSchema,
   annotationUpdateRequestSchema,
   annotationResponseSchema,
@@ -97,6 +99,8 @@ export type ProfileStatsResponse = z.infer<typeof profileStatsResponseSchema>;
 export type UserSummary = z.infer<typeof userSummarySchema>;
 export type PublicProfile = z.infer<typeof publicProfileResponseSchema>;
 export type ActivityEvent = z.infer<typeof activityEventSchema>;
+export type NotificationKind = z.infer<typeof notificationKindSchema>;
+export type AppNotification = z.infer<typeof notificationSchema>;
 export type ChallengeCreateRequest = z.infer<typeof challengeCreateRequestSchema>;
 export type Challenge = z.infer<typeof challengeResponseSchema>;
 export type LearningPlanRequest = z.infer<typeof learningPlanRequestSchema>;

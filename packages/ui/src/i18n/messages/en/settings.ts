@@ -4,7 +4,6 @@ export const settings = {
   /** Said once per section that has no Save button, because every control in
    * it writes on change. Sections with text fields (Account, Profile) keep
    * their Save and do not show this. */
-  autosaveHint: "Changes are saved as you make them.",
   sections: {
     account: "Account",
     privacy: "Privacy",

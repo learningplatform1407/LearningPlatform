@@ -1,4 +1,5 @@
 import { DailyQuestionProvider } from "@/components/daily-question-overlay";
+import { NotificationBell } from "@/components/notifications";
 import { Sidebar } from "@/components/sidebar";
 import { QuestionKeysProvider } from "@/components/use-question-keys";
 import { LanguageSync } from "@/lib/i18n";
@@ -16,6 +17,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <Sidebar />
           <div className="min-w-0 flex-1">{children}</div>
         </div>
+        <NotificationBell />
       </DailyQuestionProvider>
     </QuestionKeysProvider>
   );

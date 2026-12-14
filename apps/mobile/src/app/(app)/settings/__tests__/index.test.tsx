@@ -80,14 +80,11 @@ test("every section is on the one page, one under another", async () => {
   expect(mockPush).not.toHaveBeenCalled();
 });
 
-test("the sections that write as you go say so, and the one with fields keeps its Save", async () => {
+test("only the section with fields has a Save button", async () => {
   renderScreen();
 
   await screen.findByText("Notifications");
-  // One note per autosaving section: Privacy, Notifications, Languages,
-  // Appearance. Account and Billing save nothing; Profile has a Save button.
-  expect(screen.getAllByText("Changes are saved as you make them.")).toHaveLength(4);
-  expect(screen.getByText("Save")).toBeTruthy();
+  expect(screen.getAllByText("Save")).toHaveLength(1);
 });
 
 test("the account query is made once for the whole page", async () => {

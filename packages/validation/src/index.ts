@@ -93,6 +93,34 @@ export const activityEventSchema = z.object({
   lesson_count: z.number().nullable(),
 });
 
+/** One bubble under the bell. Flat like an activity line: each kind fills
+ * its own fields; the clients word it from `kind` and decide where it leads. */
+export const notificationKindSchema = z.enum([
+  "daily_question",
+  "challenge_received",
+  "new_follower",
+  "announcement",
+  "plan_today",
+  "plan_replanned",
+]);
+
+export const notificationSchema = z.object({
+  id: z.string(),
+  kind: notificationKindSchema,
+  created_at: z.string(),
+  // challenge_received, new_follower
+  actor: activityActorSchema.nullable(),
+  challenge_id: z.string().nullable(),
+  // announcement
+  post_id: z.string().nullable(),
+  post_title: z.string().nullable(),
+  // daily_question, plan_today, plan_replanned
+  for_date: z.string().nullable(),
+  // plan_today: lessons left today; plan_replanned: lessons moved
+  plan_id: z.string().nullable(),
+  lesson_count: z.number().nullable(),
+});
+
 export const challengeCreateRequestSchema = z.object({
   session_id: z.string(),
   user_id: z.string(),

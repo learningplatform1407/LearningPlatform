@@ -3,7 +3,6 @@ import type { Messages } from "../en";
 export const settings: Messages["settings"] = {
   title: "Setări",
   sectionsLabel: "Secțiuni de setări",
-  autosaveHint: "Modificările se salvează pe loc.",
   sections: {
     account: "Cont",
     privacy: "Confidențialitate",
