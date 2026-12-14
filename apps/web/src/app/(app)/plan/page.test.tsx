@@ -284,7 +284,8 @@ test("a named plan goes by its name and can be renamed without moving lessons", 
   renderPage();
 
   expect(await screen.findByRole("heading", { name: "Exam prep" })).toBeInTheDocument();
-  expect(screen.getByText(/Psychology ·/)).toBeInTheDocument();
+  // The name alone: the books aren't listed under it.
+  expect(screen.queryByText(/Psychology/)).not.toBeInTheDocument();
 
   await user.click(screen.getByRole("button", { name: "Edit plan" }));
   const field = screen.getByRole("textbox", { name: /Name/ });

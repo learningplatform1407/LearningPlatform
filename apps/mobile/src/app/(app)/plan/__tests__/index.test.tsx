@@ -210,7 +210,8 @@ test("a named plan goes by its name and can be renamed without moving lessons", 
   renderScreen();
 
   expect(await screen.findByText("Exam prep")).toBeTruthy();
-  expect(screen.getByText(/^Psychology ·/)).toBeTruthy();
+  // The name alone: the books aren't listed under it.
+  expect(screen.queryByText(/^Psychology ·/)).toBeNull();
 
   fireEvent.press(screen.getByRole("button", { name: "Edit plan" }));
   fireEvent.changeText(screen.getByLabelText("Name (optional)"), "Finals");

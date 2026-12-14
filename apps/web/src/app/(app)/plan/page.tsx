@@ -258,19 +258,13 @@ function ActivePlan({ plan }: { plan: LearningPlan }) {
             <Button variant="secondary" onClick={() => setEditing(true)}>
               {t("plan.edit")}
             </Button>
-            <Button variant="ghost" onClick={() => setConfirmAbandon(true)}>
+            <Button variant="secondary" onClick={() => setConfirmAbandon(true)}>
               {t("plan.abandon")}
             </Button>
           </>
         }
       >
         <p className="m-0 flex flex-wrap items-center gap-sm text-toc text-muted-foreground">
-          {/* A named plan still says what it covers. */}
-          {plan.name &&
-            `${formatBookList(
-              plan.books.map((book) => book.title),
-              t,
-            )} · `}
           {t("plan.range", {
             start: formatPlanDate(plan.start_date, language),
             end: formatPlanDate(plan.end_date, language),

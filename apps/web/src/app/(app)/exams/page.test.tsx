@@ -127,6 +127,21 @@ test("blocks starting when the filter matches nothing", async () => {
   expect(screen.getByRole("button", { name: "Start quiz" })).toBeDisabled();
 });
 
+test("the question count can be cleared and retyped without a stuck 0", async () => {
+  getMe.mockResolvedValue({ id: "u1", role: "student" });
+  renderPage();
+  const user = userEvent.setup();
+
+  const field = await screen.findByRole("spinbutton", { name: "Number of questions" });
+  await user.clear(field);
+  expect(field).toHaveValue(null);
+  expect(screen.getByRole("button", { name: "Start quiz" })).toBeDisabled();
+
+  await user.type(field, "5");
+  expect(field).toHaveValue(5);
+  expect(screen.getByRole("button", { name: "Start quiz" })).toBeEnabled();
+});
+
 // Importing questions is an admin tool -- it's reached from /admin now,
 // never linked inline here regardless of the viewer's role.
 test("never shows an import-questions link", async () => {
