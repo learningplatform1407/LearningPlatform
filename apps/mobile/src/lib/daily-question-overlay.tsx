@@ -364,8 +364,13 @@ const useStyles = makeStyles((colors) => ({
     fontSize: fontSizes.sm,
     color: colors.foreground,
   },
+  // Below the number without pushing it up, so a row's numbers line up
+  // whether or not a day was answered.
   dayMark: {
-    fontSize: fontSizes.xs,
+    position: "absolute",
+    bottom: 2,
+    fontSize: 9,
+    lineHeight: 10,
   },
   dayCellFaded: {
     opacity: 0.5,

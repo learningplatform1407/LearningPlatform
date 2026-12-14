@@ -47,6 +47,12 @@ function dayLabel(
   return t("daily.dayNotAnswered", { when });
 }
 
+/** Every day the same box with its number dead centre, whether it's a button
+ * or plain text, so a row's numbers line up. An answered day's mark hangs
+ * below the number rather than pushing it up. */
+const DAY_CELL =
+  "relative flex aspect-square items-center justify-center rounded-full text-center text-xs leading-none";
+
 /** The calendar rail: a month of days, each openable if it has a question.
  *
  * Every date decision here comes from `server_today` by way of
@@ -54,6 +60,7 @@ function dayLabel(
  * in another timezone -- or simply set wrong -- would disagree with the
  * institution day about which question is current.
  */
+
 export function DailyQuestionRail({
   today,
   onOpenDay,
@@ -137,7 +144,7 @@ export function DailyQuestionRail({
               <span
                 key={cell.date}
                 aria-hidden="true"
-                className={`aspect-square rounded-full py-xs text-center text-xs ${
+                className={`${DAY_CELL} ${
                   cell.inMonth ? "text-muted-foreground" : "text-muted-foreground font-normal"
                 }`}
               >
@@ -152,7 +159,7 @@ export function DailyQuestionRail({
               type="button"
               aria-label={dayLabel(i18n, cell.date, row, cell.isToday)}
               onClick={() => onOpenDay(cell.date)}
-              className={`aspect-square rounded-full py-xs text-center text-xs font-medium hover:bg-muted ${
+              className={`${DAY_CELL} font-medium hover:bg-muted ${
                 cell.isToday
                   ? "bg-primary font-semibold text-primary-foreground hover:bg-primary/90"
                   : (mark?.className ?? "text-foreground")
@@ -160,7 +167,10 @@ export function DailyQuestionRail({
             >
               {cell.dayOfMonth}
               {mark && (
-                <span aria-hidden="true" className="block leading-none">
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-[3px] left-1/2 -translate-x-1/2 text-[9px] leading-none"
+                >
                   {mark.icon}
                 </span>
               )}
