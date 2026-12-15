@@ -63,7 +63,7 @@ export default function PrivacySettingsPage() {
         <p className="m-0 text-caption text-muted-foreground">{t("settings.privacy.publicHint")}</p>
         {needsName && (
           <p className="m-0 text-caption text-muted-foreground">
-            <Link href="/settings/profile" className="font-bold text-accent hover:underline">
+            <Link href="/settings/profile" className="font-bold text-accent action-link">
               {t("settings.privacy.needsName")}
             </Link>
           </p>

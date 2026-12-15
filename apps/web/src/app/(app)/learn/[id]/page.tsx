@@ -697,7 +697,7 @@ export default function LecturePage() {
               <>
                 <Link
                   href={`/learn/library/${subChapter.chapter.book_id}/${subChapter.chapter.id}`}
-                  className="hover:text-foreground hover:underline"
+                  className="hover:text-foreground action-link"
                 >
                   {subChapter.chapter.title}
                 </Link>

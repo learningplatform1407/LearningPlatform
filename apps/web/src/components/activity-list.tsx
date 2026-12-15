@@ -13,7 +13,10 @@ import { rich, useI18n } from "@/lib/i18n";
 function ActivityItem({ event }: { event: ActivityEvent }) {
   const { t, language } = useI18n();
   const name = (
-    <Link href={`/profile/${event.user.id}`} className="font-bold text-foreground hover:underline">
+    <Link
+      href={`/profile/${event.user.id}`}
+      className="font-bold text-foreground action-link-inline"
+    >
       {event.user.display_name ?? t("profile.unnamed")}
     </Link>
   );
@@ -25,7 +28,7 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
       lesson: (
         <Link
           href={`/learn/${event.document_id}`}
-          className="font-bold text-accent hover:underline"
+          className="font-bold text-accent action-link-inline"
         >
           {event.document_title}
         </Link>
@@ -49,7 +52,7 @@ function ActivityItem({ event }: { event: ActivityEvent }) {
         opponent: (
           <Link
             href={`/profile/${event.opponent.id}`}
-            className="font-bold text-foreground hover:underline"
+            className="font-bold text-foreground action-link-inline"
           >
             {event.opponent.display_name ?? t("profile.unnamed")}
           </Link>

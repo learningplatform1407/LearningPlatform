@@ -223,7 +223,7 @@ function LessonCardRow({ card, onChanged }: { card: Flashcard; onChanged: () => 
           aria-pressed={!card.suspended}
           disabled={suspension.isPending}
           onClick={() => suspension.mutate()}
-          className="text-xs font-bold text-accent hover:underline"
+          className="text-xs font-bold text-accent action-link"
         >
           {card.suspended ? t("lesson.flashcards.include") : t("lesson.flashcards.exclude")}
         </button>
@@ -231,7 +231,7 @@ function LessonCardRow({ card, onChanged }: { card: Flashcard; onChanged: () => 
           <button
             type="button"
             onClick={openEditor}
-            className="text-xs font-bold text-accent hover:underline"
+            className="text-xs font-bold text-accent action-link"
           >
             {t("lesson.flashcards.edit")}
           </button>
@@ -241,7 +241,7 @@ function LessonCardRow({ card, onChanged }: { card: Flashcard; onChanged: () => 
             type="button"
             disabled={remove.isPending}
             onClick={() => remove.mutate()}
-            className="text-xs font-bold text-danger hover:underline"
+            className="text-xs font-bold text-danger action-link"
           >
             {/* Retiring an official card archives it for everyone; deleting
                 your own personal card removes it. Different verbs because
@@ -502,7 +502,7 @@ export function FlashcardsTab({ documentId }: { documentId: string }) {
               type="button"
               disabled={excludeMutation.isPending}
               onClick={() => excludeMutation.mutate(currentCard.id)}
-              className="text-xs font-semibold text-muted-foreground hover:underline"
+              className="text-xs font-semibold text-muted-foreground action-link"
             >
               {t("lesson.flashcards.excludeThis")}
             </button>

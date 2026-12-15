@@ -102,7 +102,7 @@ export function UncategorizedLessonsPage({ showAdminTools }: { showAdminTools: b
                   href={`/learn/${doc.id}`}
                   className="group flex items-center justify-between gap-md"
                 >
-                  <span className="text-ui font-semibold text-foreground group-hover:underline">
+                  <span className="text-ui font-semibold text-foreground action-link-in-group">
                     {doc.title}
                   </span>
                   <span className="shrink-0 text-caption font-semibold text-muted-foreground">
@@ -329,7 +329,7 @@ function LessonAdminControls({ documentId, onDone }: { documentId: string; onDon
             <button
               type="button"
               onClick={() => setConfirmingPdfReplace(false)}
-              className="text-xs text-muted-foreground hover:underline"
+              className="text-xs text-muted-foreground action-link"
             >
               {t("common.cancel")}
             </button>
@@ -433,7 +433,7 @@ function LessonList({
                 href={`/learn/${doc.id}`}
                 className="group flex items-center justify-between gap-md"
               >
-                <span className="text-ui font-semibold text-foreground group-hover:underline">
+                <span className="text-ui font-semibold text-foreground action-link-in-group">
                   {doc.title}
                 </span>
                 <span className="shrink-0 text-caption font-semibold text-muted-foreground">

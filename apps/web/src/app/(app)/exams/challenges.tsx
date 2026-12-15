@@ -83,7 +83,7 @@ export function ChallengeSender({ sessionId }: { sessionId: string }) {
       {following.data && mutuals.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {t("social.challenges.noMutuals")}{" "}
-          <Link href="/profile/people" className="font-bold text-accent hover:underline">
+          <Link href="/profile/people" className="font-bold text-accent action-link-inline">
             {t("social.findPeople")}
           </Link>
         </p>
@@ -247,7 +247,7 @@ export function ChallengesSection({
           <button
             type="button"
             onClick={onViewAll}
-            className="text-caption font-bold text-accent hover:underline"
+            className="text-caption font-bold text-accent action-link"
           >
             {t("social.challenges.viewAll")}
           </button>

@@ -402,7 +402,7 @@ function NotebookPane({
             <button
               type="button"
               onClick={backToLesson}
-              className="text-sm font-bold text-accent hover:underline"
+              className="text-sm font-bold text-accent action-link"
             >
               {t("lesson.panel.backToLesson")}
             </button>
@@ -478,7 +478,7 @@ function NotebookPane({
           />
           <Link
             href="/learn/notebook"
-            className="mt-md inline-block text-sm font-bold text-accent hover:underline"
+            className="mt-md inline-block text-sm font-bold text-accent action-link"
           >
             {t("lesson.panel.openNotebook")}
           </Link>
@@ -570,7 +570,7 @@ function NotebookPane({
         type="button"
         aria-pressed={listing}
         onClick={() => setListing((open) => !open)}
-        className="absolute right-[18px] bottom-[26px] text-sm font-bold text-accent hover:underline"
+        className="absolute right-[18px] bottom-[26px] text-sm font-bold text-accent action-link"
       >
         {listing ? t("lesson.panel.backToNote") : t("lesson.panel.allNotes")}
       </button>

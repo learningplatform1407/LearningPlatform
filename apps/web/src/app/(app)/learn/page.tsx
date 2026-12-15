@@ -78,7 +78,7 @@ function LearnContent({
           className="group mt-lg block border-t border-border pt-md"
         >
           <p className="label-caps">{t("learn.continue")}</p>
-          <p className="mt-xs text-heading leading-tight font-extrabold text-foreground group-hover:underline">
+          <p className="mt-xs text-heading leading-tight font-extrabold text-foreground action-link-in-group">
             {continueLesson.title}
           </p>
           <p className="mt-xs text-toc font-bold text-accent">{t("learn.resume")}</p>

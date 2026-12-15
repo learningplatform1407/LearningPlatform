@@ -48,7 +48,7 @@ export default function PeoplePage() {
       {me.data && !me.data.settings.profile_public && (
         <p className="mt-sm text-toc text-muted-foreground">
           {t("social.privateNotice")}{" "}
-          <Link href="/settings/privacy" className="font-bold text-accent hover:underline">
+          <Link href="/settings/privacy" className="font-bold text-accent action-link-inline">
             {t("social.privateNoticeLink")}
           </Link>
         </p>

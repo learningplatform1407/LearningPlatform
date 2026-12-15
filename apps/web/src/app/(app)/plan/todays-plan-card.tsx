@@ -27,7 +27,7 @@ export function TodaysPlanCard() {
         <h2 id="todays-plan" className="label-caps m-0">
           {t("plan.hubTitle")} · {formatPlanTitle(plan, t)}
         </h2>
-        <Link href="/plan" className="shrink-0 text-toc font-bold text-accent hover:underline">
+        <Link href="/plan" className="shrink-0 text-toc font-bold text-accent action-link">
           {t("plan.hubOpen")}
         </Link>
       </div>

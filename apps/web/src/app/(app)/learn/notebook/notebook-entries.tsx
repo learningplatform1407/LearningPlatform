@@ -60,7 +60,7 @@ export function NoteSource({ entry }: { entry: NotebookEntry }) {
   return entry.source_document_id ? (
     <Link
       href={`/learn/${entry.source_document_id}`}
-      className="text-caption font-semibold text-accent hover:underline"
+      className="text-caption font-semibold text-accent action-link"
     >
       {label}
     </Link>

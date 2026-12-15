@@ -49,7 +49,7 @@ export function PlanLessonRow({
       <div className="min-w-0 flex-1">
         <Link
           href={`/learn/${lesson.document_id}`}
-          className={`text-ui font-bold hover:underline ${
+          className={`text-ui font-bold action-link ${
             lesson.done ? "text-muted-foreground line-through" : "text-foreground"
           }`}
         >
