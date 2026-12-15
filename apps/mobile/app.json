@@ -10,7 +10,8 @@
     "backgroundColor": "#F7F6F2",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.mihneaghira.mobile"
+      "bundleIdentifier": "com.mihneaghira.mobile",
+      "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
