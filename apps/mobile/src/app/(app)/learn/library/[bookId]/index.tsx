@@ -12,6 +12,7 @@ import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { ScreenHeader } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 /**
  * A book's chapters, and the lessons under them: browsing only.
@@ -27,6 +28,7 @@ import { useI18n } from "@/lib/i18n";
 function UncategorizedLessonsScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const uncategorized = useQuery({
     queryKey: ["documents", "uncategorized"],
     queryFn: () => getApiClient().listDocuments("none"),
@@ -52,7 +54,7 @@ function UncategorizedLessonsScreen() {
   return (
     <FlatList
       style={styles.container}
-      contentContainerStyle={styles.listContent}
+      contentContainerStyle={[styles.listContent, { paddingBottom: spacing.xl + tabBarSpace }]}
       data={lessons}
       keyExtractor={(doc) => doc.id}
       ListHeaderComponent={
@@ -260,6 +262,7 @@ function ChapterRow({
 function BookChaptersScreen({ bookId }: { bookId: string }) {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const chapters = useQuery({
     queryKey: ["chapters", bookId],
     queryFn: () => getApiClient().listChapters(bookId),
@@ -300,7 +303,7 @@ function BookChaptersScreen({ bookId }: { bookId: string }) {
   return (
     <FlatList
       style={styles.container}
-      contentContainerStyle={styles.listContent}
+      contentContainerStyle={[styles.listContent, { paddingBottom: spacing.xl + tabBarSpace }]}
       data={chapters.data}
       keyExtractor={(chapter) => chapter.id}
       ListHeaderComponent={

@@ -32,6 +32,12 @@ export function clearInkSaves(): void {
   slots.clear();
 }
 
+/** How many pages have a save in flight. For tests: a queue that has finished
+ * should leave nothing behind. */
+export function inkSaveCount(): number {
+  return slots.size;
+}
+
 /**
  * Queues `ink` as the next thing to store for `key`, behind whatever is
  * already in flight for it. Resolves once the queue is empty; `fail` is told
@@ -69,5 +75,10 @@ export async function saveInkInOrder(
     slot.fail();
   } finally {
     slot.draining = false;
+    // Nothing waiting and nothing in flight: the slot has no more to say, and
+    // keeping it would hold this reader's callbacks for every page ever drawn
+    // on. A later edit makes a new one. Only a slot that is still draining
+    // carries anything a second reader needs to know about.
+    if (!slot.pending) slots.delete(key);
   }
 }

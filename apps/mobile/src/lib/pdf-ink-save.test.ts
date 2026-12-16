@@ -1,6 +1,6 @@
 import type { LessonPageInk } from "@lp/contracts";
 
-import { clearInkSaves, saveInkInOrder } from "./pdf-ink-save";
+import { clearInkSaves, inkSaveCount, saveInkInOrder } from "./pdf-ink-save";
 
 /** A page holding `count` one-point strokes, so a payload says which edit it
  * came from just by its length. */
@@ -137,4 +137,25 @@ test("a queue still running picks up the newest sender, not the one that started
 
   expect(first.sent).toEqual([1]);
   expect(second.sent).toEqual([2]);
+});
+
+test("a finished queue is forgotten, so it holds no reader's callbacks", async () => {
+  const fail = jest.fn();
+  const put = () => Promise.resolve();
+
+  await saveInkInOrder("d1:1", ink(1), put, fail);
+
+  // Nothing observable from outside, so this asserts it the way the next
+  // save would see it: a fresh slot, which is only correct once the old one
+  // is gone. (A slot still draining is deliberately kept -- that is what a
+  // reader coming back mid-save needs to find.)
+  expect(inkSaveCount()).toBe(0);
+
+  const gated = gatedPut();
+  void saveInkInOrder("d1:1", ink(2), gated.put, fail);
+  expect(inkSaveCount()).toBe(1);
+  gated.release();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(inkSaveCount()).toBe(0);
 });
