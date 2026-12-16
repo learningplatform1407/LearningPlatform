@@ -12,6 +12,7 @@ import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { ScreenHeader, SegmentedSwitch } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 function ProgressBadge({ answered, total }: { answered: number; total: number }) {
   const { t } = useI18n();
@@ -102,6 +103,7 @@ export default function QuestionBankScreen() {
   const { t } = useI18n();
   const [view, setView] = useState<(typeof VIEWS)[number]>("all");
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const tree = useQuery({
     queryKey: ["question-bank-tree"],
     queryFn: () => getApiClient().getQuestionBankTree(),
@@ -153,7 +155,10 @@ export default function QuestionBankScreen() {
   ]);
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
+    >
       <ScreenHeader kicker={t("nav.learn")} title={t("bank.title")} />
       <Text style={styles.hint}>{t("bank.intro")}</Text>
 

@@ -8,10 +8,12 @@ import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { ScreenHeader } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 export default function NotebookScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const entries = useQuery({
     queryKey: ["notebook-entries"],
     queryFn: () => getApiClient().listNotebookEntries(),
@@ -41,7 +43,7 @@ export default function NotebookScreen() {
           multiline field, whose return key makes a new line instead. */}
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
       >

@@ -2,7 +2,7 @@ import type { PageImageWidth } from "@lp/api-client";
 import type { LessonPageInk, PageHighlight, PageWord, Stroke, StrokePoint } from "@lp/contracts";
 import { clearHighlightRects, highlightIndex, pageColors, PEN_SIZE_SCALE } from "@lp/ui";
 import { Canvas, Group, Image as SkiaImage, Path, RoundedRect } from "@shopify/react-native-skia";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -34,6 +34,7 @@ import {
   type PdfTool,
   type UndoStep,
 } from "@/lib/pdf-ink-edit";
+import { saveInkInOrder } from "@/lib/pdf-ink-save";
 import { inkPathData, inkStrokeWidth } from "@/lib/pdf-ink-path";
 import {
   hitsHighlight,
@@ -249,6 +250,14 @@ export function PdfReader({
     queries: pages.map((page) => ({
       queryKey: ["page-ink", documentId, page],
       queryFn: () => getApiClient().getPageInk(documentId, page),
+      // This client is the only writer of a page's ink -- it is per user and
+      // per page, and nothing else touches it -- so a refetch can only return
+      // what is already on screen, or something older than a save in flight.
+      // Under the default staleTime of 0, every page that left the window and
+      // came back refetched, and an answer that landed mid-save put the page
+      // back to before it: the flash. `gcTime` still evicts a page left alone
+      // for five minutes, which is the one case worth re-reading.
+      staleTime: Infinity,
     })),
   });
 
@@ -339,34 +348,45 @@ export function PdfReader({
 
   const inkKey = useCallback((page: number) => ["page-ink", documentId, page], [documentId]);
 
-  const save = useMutation({
-    mutationFn: (body: { page: number; ink: LessonPageInk }) =>
-      getApiClient().updatePageInk(documentId, body.page, {
-        strokes: body.ink.strokes,
-        highlights: body.ink.highlights,
-      }),
-    // The server's answer replaces what was shown. It is the same ink
-    // almost always -- a save sends the whole page -- but it is also the
-    // repair for a race that has no other: a page that leaves the window
-    // and comes back while a save is in flight refetches, gets the state
-    // from *before* the save, and would otherwise show the mark as lost
-    // when the server has it.
-    onSuccess: (saved, { page }) => queryClient.setQueryData(inkKey(page), saved),
-    // And a save that fails has to take the change off the screen again,
-    // or the mark sits there looking stored and is gone the next time the
-    // lesson is opened. Refetching is how the page gets back to the truth.
-    onError: (_error, { page }) => {
-      void queryClient.invalidateQueries({ queryKey: inkKey(page) });
-      onSaveError?.();
-    },
-  });
-  const saveInk = save.mutate;
+  /**
+   * Stores a page, after anything already going out for it.
+   *
+   * The server's answer is deliberately *not* written back. It did repair one
+   * race -- a page that left the window and came back mid-save refetched and
+   * got the state from before it -- but the ink query no longer refetches on
+   * its own (staleTime above), so there is nothing left to repair, and a
+   * second writer to the same key is a second thing that can land out of
+   * order. What is on screen was written before the request went out and is
+   * already the newest state there is.
+   */
+  const saveInk = useCallback(
+    (page: number, ink: LessonPageInk) =>
+      void saveInkInOrder(
+        `${documentId}:${page}`,
+        ink,
+        (next) =>
+          getApiClient().updatePageInk(documentId, page, {
+            strokes: next.strokes,
+            highlights: next.highlights,
+          }),
+        // A save that fails has to take the change off the screen again, or
+        // the mark sits there looking stored and is gone the next time the
+        // lesson is opened. Refetching is how the page gets back to the truth.
+        () => {
+          void queryClient.invalidateQueries({ queryKey: inkKey(page) });
+          onSaveError?.();
+        },
+      ),
+    [documentId, inkKey, onSaveError, queryClient],
+  );
 
   /**
    * A page's ink as it stands, or `undefined` for a page whose ink has not
    * arrived yet -- which is **not** the same as a page with no ink, and the
    * difference matters: a change saved against an empty page replaces
-   * whatever is stored for it. An edit has to refuse rather than guess.
+   * whatever is stored for it. An edit waits for it rather than guessing
+   * (`editPage`); the eraser, which has a gesture's worth of state of its own,
+   * stands down instead.
    */
   const read = useCallback(
     (page: number) => queryClient.getQueryData<LessonPageInk>(inkKey(page)),
@@ -377,7 +397,7 @@ export function PdfReader({
   const write = useCallback(
     (page: number, ink: LessonPageInk) => {
       queryClient.setQueryData(inkKey(page), ink);
-      saveInk({ page, ink });
+      saveInk(page, ink);
     },
     [inkKey, queryClient, saveInk],
   );
@@ -404,7 +424,28 @@ export function PdfReader({
    * gesture. The guard lives here so no edit can forget it.
    */
   const editPage = useCallback(
-    (page: number, change: (ink: LessonPageInk) => LessonPageInk) => {
+    async (page: number, change: (ink: LessonPageInk) => LessonPageInk) => {
+      // A page whose ink has not landed is not a page with no ink, and a
+      // change saved against an empty page replaces whatever is stored. This
+      // used to refuse and report, which threw away the stroke the finger had
+      // just finished -- the gesture clears its live points on finalize
+      // either way, so there was nothing left to retry from. Waiting for the
+      // GET costs a moment on the one page somebody draws on the instant it
+      // scrolls in, and keeps the mark.
+      if (!read(page)) {
+        try {
+          await queryClient.ensureQueryData({
+            queryKey: inkKey(page),
+            queryFn: () => getApiClient().getPageInk(documentId, page),
+          });
+        } catch {
+          onSaveError?.();
+          return;
+        }
+      }
+      // Read again rather than use what the fetch returned: another stroke
+      // finished while this one waited would otherwise be computed away,
+      // since every change is worked out from a whole page.
       const before = read(page);
       if (!before) {
         onSaveError?.();
@@ -412,7 +453,7 @@ export function PdfReader({
       }
       edit(page, before, change(before));
     },
-    [edit, onSaveError, read],
+    [documentId, edit, inkKey, onSaveError, queryClient, read],
   );
 
   const undo = useCallback(() => {
@@ -436,7 +477,7 @@ export function PdfReader({
   const addStroke = useCallback(
     (page: number, points: StrokePoint[], color: string, width: number) => {
       if (page < 0 || points.length < 2) return;
-      editPage(page + 1, (ink) => ({
+      void editPage(page + 1, (ink) => ({
         ...ink,
         strokes: [...ink.strokes, { color, width, points }],
       }));
@@ -633,7 +674,7 @@ export function PdfReader({
       // Cut out of the marks already there before adding this one: the
       // fills are translucent, so two left on top of each other mix into a
       // colour that is in no swatch instead of replacing one another.
-      editPage(held.page + 1, (ink) => ({
+      void editPage(held.page + 1, (ink) => ({
         ...ink,
         highlights: [...clearHighlightRects(ink.highlights, rects), { color: tool.color, rects }],
       }));

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { clearHighlightRange, clearHighlightRects, splitSegmentsAt, wordEndAfter } from "./index";
+import {
+  ANNOTATION_UNDO_LIMIT,
+  clearHighlightRange,
+  clearHighlightRects,
+  pushAnnotationUndo,
+  recreateRequest,
+  splitSegmentsAt,
+  wordEndAfter,
+} from "./index";
 
 describe("wordEndAfter", () => {
   const text = "Mitochondria make the cell's energy.";
@@ -118,5 +126,72 @@ describe("clearHighlightRects", () => {
 
   it("throws away a sliver left behind by the mark's own padding", () => {
     expect(clearHighlightRects([{ rects: [line(0.1, 0.502)] }], [line(0.1, 0.5)])).toEqual([]);
+  });
+});
+
+describe("recreateRequest", () => {
+  const note = {
+    id: "n1",
+    document_version_id: "v1",
+    type: "margin_note" as const,
+    block_index: 2,
+    start_offset: 4,
+    end_offset: 9,
+    note_text: "see chapter 3",
+    color: null,
+    created_at: "2026-01-01T00:00:00Z",
+  };
+
+  it("keeps the anchor and what the mark was, and nothing else", () => {
+    expect(recreateRequest(note)).toEqual({
+      type: "margin_note",
+      block_index: 2,
+      start_offset: 4,
+      end_offset: 9,
+      note_text: "see chapter 3",
+      color: null,
+    });
+  });
+
+  it("leaves out the identity the server gives a new row", () => {
+    const body = recreateRequest(note);
+    expect(body).not.toHaveProperty("id");
+    expect(body).not.toHaveProperty("created_at");
+    expect(body).not.toHaveProperty("document_version_id");
+  });
+});
+
+describe("pushAnnotationUndo", () => {
+  const mark = (id: string) => ({
+    id,
+    type: "highlight",
+    block_index: 0,
+    start_offset: 0,
+    end_offset: 4,
+    note_text: null,
+    color: "yellow",
+  });
+  const step = (id: string) => ({ created: [mark(id)], removed: [] });
+
+  it("adds a step without changing the stack it was given", () => {
+    const before = [step("a")];
+    const after = pushAnnotationUndo(before, step("b"));
+    expect(after).toHaveLength(2);
+    expect(before).toHaveLength(1);
+  });
+
+  it("ignores a step that neither created nor removed anything", () => {
+    const stack = pushAnnotationUndo([step("a")], { created: [], removed: [] });
+    expect(stack).toHaveLength(1);
+  });
+
+  it("drops the oldest step once it is full, keeping the newest", () => {
+    let stack = [] as ReturnType<typeof pushAnnotationUndo<ReturnType<typeof mark>>>;
+    for (let index = 0; index < ANNOTATION_UNDO_LIMIT + 10; index += 1) {
+      stack = pushAnnotationUndo(stack, step(String(index)));
+    }
+    expect(stack).toHaveLength(ANNOTATION_UNDO_LIMIT);
+    expect(stack.at(-1)?.created[0]?.id).toBe(String(ANNOTATION_UNDO_LIMIT + 9));
+    expect(stack[0]?.created[0]?.id).toBe("10");
   });
 });

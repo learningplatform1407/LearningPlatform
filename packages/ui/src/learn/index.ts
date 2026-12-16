@@ -163,3 +163,74 @@ export function clearHighlightRects<T extends { rects: PageRect[] }>(
   }
   return kept;
 }
+
+/** The subset of an annotation the undo stack reads, so @lp/ui keeps not
+ * depending on @lp/contracts (the same arrangement `ChallengeOrigin` has). */
+export interface AnnotationLike {
+  type: string;
+  block_index: number;
+  start_offset: number | null;
+  end_offset: number | null;
+  note_text: string | null;
+  color: string | null;
+}
+
+/**
+ * The body that would create this annotation again.
+ *
+ * Annotations have no restore endpoint and no way to resize one, so every
+ * change to a highlight is a delete and a fresh create -- which is also what
+ * makes undoing one possible: the mark comes back as a new row with the same
+ * anchor and colour. `Pick` rather than a fixed return type so the caller's
+ * own `type` union survives, and the result stays assignable to its
+ * create-request type.
+ */
+export function recreateRequest<T extends AnnotationLike>(
+  annotation: T,
+): Pick<T, "type" | "block_index" | "start_offset" | "end_offset" | "note_text" | "color"> {
+  return {
+    type: annotation.type,
+    block_index: annotation.block_index,
+    start_offset: annotation.start_offset,
+    end_offset: annotation.end_offset,
+    note_text: annotation.note_text,
+    color: annotation.color,
+  };
+}
+
+/**
+ * One undoable change to a lesson's text annotations: what it made, and what
+ * it took away. Undoing is the reverse set -- delete the created, recreate
+ * the removed -- which is what lets every kind of edit become undoable
+ * through one function rather than each learning to reverse itself.
+ *
+ * The reader's ink is undone by a different shape (a whole page's snapshot,
+ * `UndoStep`): ink lives per page and a page is small enough to copy, while
+ * a lesson's annotations are one list for the whole text.
+ */
+export interface AnnotationUndoOp<T> {
+  created: T[];
+  removed: T[];
+}
+
+/**
+ * How many steps back a lesson's text remembers. Eighty, the same bound the
+ * reader's ink uses, so undo reaches as far in either view.
+ */
+export const ANNOTATION_UNDO_LIMIT = 80;
+
+/**
+ * The stack with one more step on it, the oldest dropped once it is full.
+ *
+ * A new array rather than a push, so a caller holding the old one -- a render
+ * that has already read it -- is not changed underneath. A step that neither
+ * created nor removed anything is not a step: a drag that found nothing to
+ * mark would otherwise cost a press of Undo that did nothing visible.
+ */
+export function pushAnnotationUndo<T>(
+  stack: readonly AnnotationUndoOp<T>[],
+  op: AnnotationUndoOp<T>,
+): AnnotationUndoOp<T>[] {
+  if (op.created.length === 0 && op.removed.length === 0) return stack.slice();
+  return [...stack.slice(-(ANNOTATION_UNDO_LIMIT - 1)), op];
+}

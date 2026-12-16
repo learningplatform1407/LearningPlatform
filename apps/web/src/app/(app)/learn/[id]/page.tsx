@@ -6,7 +6,13 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Annotation, AnnotationCreateRequest } from "@lp/contracts";
-import { clearHighlightRange, type PenSize } from "@lp/ui";
+import {
+  clearHighlightRange,
+  pushAnnotationUndo,
+  recreateRequest,
+  type AnnotationUndoOp,
+  type PenSize,
+} from "@lp/ui";
 
 import { ApiClientError } from "@lp/api-client";
 
@@ -46,13 +52,7 @@ import { useTabSwipe } from "./use-tab-swipe";
 
 const TEXT_SCALE_KEY = "lp-text-scale";
 const MARGINS_KEY = "lp-pdf-margins";
-const UNDO_LIMIT = 80;
 const ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 250, 300] as const;
-
-/** One undoable change to this lesson's text annotations. Highlights have no
- * update endpoint, so every change is creations and deletions, and undoing
- * one is the reverse set. */
-type UndoOp = { created: Annotation[]; removed: Annotation[] };
 
 function readTextScale(): TextScale {
   try {
@@ -71,17 +71,6 @@ function readMargins(): boolean {
   } catch {
     return false;
   }
-}
-
-function recreateRequest(annotation: Annotation): AnnotationCreateRequest {
-  return {
-    type: annotation.type,
-    block_index: annotation.block_index,
-    start_offset: annotation.start_offset,
-    end_offset: annotation.end_offset,
-    note_text: annotation.note_text,
-    color: annotation.color,
-  };
 }
 
 export default function LecturePage() {
@@ -123,7 +112,7 @@ export default function LecturePage() {
   );
   const [titleScrolledAway, setTitleScrolledAway] = useState(false);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
-  const undoStack = useRef<UndoOp[]>([]);
+  const undoStack = useRef<AnnotationUndoOp<Annotation>[]>([]);
   const [undoDepth, setUndoDepth] = useState(0);
   const pdfRef = useRef<PdfLessonHandle>(null);
   const [pdfCanUndo, setPdfCanUndo] = useState(false);
@@ -225,9 +214,8 @@ export default function LecturePage() {
     }
   }
 
-  function pushUndo(op: UndoOp) {
-    if (op.created.length === 0 && op.removed.length === 0) return;
-    undoStack.current = [...undoStack.current.slice(-(UNDO_LIMIT - 1)), op];
+  function pushUndo(op: AnnotationUndoOp<Annotation>) {
+    undoStack.current = pushAnnotationUndo(undoStack.current, op);
     setUndoDepth(undoStack.current.length);
   }
 

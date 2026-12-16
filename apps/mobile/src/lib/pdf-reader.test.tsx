@@ -300,3 +300,23 @@ test("a reader that goes away says so, because the stack goes with it", async ()
   // reader that is no longer there.
   expect(onUndoChange).toHaveBeenLastCalledWith(false);
 });
+
+test("a page coming back does not re-read ink the reader already has", async () => {
+  queries = client();
+  const first = render(reader());
+  await layOut();
+  await waitFor(() => expect(mockGetPageInk).toHaveBeenCalledWith("d1", 1));
+  const reads = mockGetPageInk.mock.calls.length;
+
+  // A page leaving the window and coming back, which is what scrolling a
+  // lesson does all day -- the same query client throughout.
+  first.unmount();
+  render(reader());
+  await layOut();
+  await waitFor(() => expect(screen.getByTestId("pdf-page-1")).toBeTruthy());
+
+  // `staleTime: Infinity`: this client is the only writer of a page's ink, so
+  // a refetch could only hand back what is already here, or -- the bug --
+  // the state from before a save still in flight, which is the flash.
+  expect(mockGetPageInk).toHaveBeenCalledTimes(reads);
+});

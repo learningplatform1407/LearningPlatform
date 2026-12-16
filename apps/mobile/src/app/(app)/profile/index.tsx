@@ -12,10 +12,12 @@ import { makeStyles, useThemeColors } from "@/lib/theme-context";
 import { SettingsIcon } from "@/lib/ui/icons";
 import { Dot } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 export default function ProfileScreen() {
   const { t, language } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const colors = useThemeColors();
   const { data, isPending, isError, error } = useQuery({
     queryKey: ["me"],
@@ -78,7 +80,10 @@ export default function ProfileScreen() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
+    >
       <View style={styles.header}>
         <View style={styles.headerIdentity}>
           <View style={styles.avatar}>

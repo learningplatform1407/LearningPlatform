@@ -40,6 +40,7 @@ import { StatTile } from "@/lib/stat-tile";
 import { ConfirmDialog } from "@/lib/ui/confirm-dialog";
 import { Chip, ScreenHeader, Tag } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 function describeError(t: Translator["t"], err: unknown): string {
   if (err instanceof ApiClientError) {
@@ -1018,6 +1019,7 @@ const HUB: ExamsView = { kind: "hub" };
 export default function ExamsScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const api = getApiClient();
   const queryClient = useQueryClient();
 
@@ -1048,7 +1050,10 @@ export default function ExamsScreen() {
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
+    >
       <ScreenHeader kicker={t("exams.kicker")} title={t("exams.title")} />
       {view.kind === "hub" && <Text style={styles.hint}>{t("exams.intro")}</Text>}
 

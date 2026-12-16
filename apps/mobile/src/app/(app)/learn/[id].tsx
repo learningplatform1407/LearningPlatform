@@ -19,10 +19,13 @@ import {
   formatInterval,
   highlightIndex,
   pageColors,
+  pushAnnotationUndo,
+  recreateRequest,
   splitSegmentsAt,
   wordEndAfter,
   PEN_SIZES,
   PEN_SIZE_SCALE,
+  type AnnotationUndoOp,
   type PenSize,
 } from "@lp/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -413,8 +416,9 @@ function ToolNotch({
    * offered and inert -- design.md §6 scopes it to those two. */
   textScaleAvailable: boolean;
   onTextScale: () => void;
-  /** Undo belongs to the lecture reader, which is the PDF view -- the text
-   * view's own annotations have no undo on mobile yet. */
+  /** Undo is offered over a PDF page, where it steps the reader's ink back,
+   * and in the text view, where it steps that lesson's annotations back --
+   * two stacks of different shapes behind one button, as on the web. */
   undoAvailable: boolean;
   canUndo: boolean;
   onUndo: () => void;
@@ -1932,6 +1936,12 @@ export default function LectureScreen() {
   // to do it through a handle -- the same shape as the web's.
   const readerRef = useRef<PdfReaderHandle>(null);
   const [readerCanUndo, setReaderCanUndo] = useState(false);
+  // The text view's own history, which the reader's does not cover: ink is a
+  // page at a time, a lesson's annotations are one list for the whole text.
+  // Held in a ref and counted in state, as on the web -- the depth is what
+  // the notch reads, the stack is what undo pops.
+  const undoStack = useRef<AnnotationUndoOp<Annotation>[]>([]);
+  const [undoDepth, setUndoDepth] = useState(0);
   const pendingSourceBlock = useRef<number | null>(null);
   const { height: windowHeight } = useWindowDimensions();
   const [titleHidden, setTitleHidden] = useState(false);
@@ -1974,10 +1984,13 @@ export default function LectureScreen() {
   const readyLecturePdf = data?.lecture_pdf?.status === "ready" ? data.lecture_pdf : null;
   const canvasReader =
     CANVAS_READER && activeTab === "lesson" && lessonViewMode === "pdf" && readyLecturePdf !== null;
-  // Derived rather than reset: the stack lives in the reader, so "there is
-  // something to undo" cannot outlive the reader that holds it, and there
-  // is no stale `true` to remember to clear on the way out.
-  const canUndo = canvasReader && readerCanUndo;
+  /** The text view of a lesson, which has annotations of its own to undo. */
+  const textReader = activeTab === "lesson" && lessonViewMode === "text";
+  // Derived rather than reset: the reader's stack lives in the reader, so
+  // "there is something to undo" cannot outlive the reader that holds it,
+  // and there is no stale `true` to remember to clear on the way out. The
+  // text view's stack is this screen's, and lasts as long as the lesson.
+  const canUndo = canvasReader ? readerCanUndo : textReader && undoDepth > 0;
   const readerHeight =
     readerTop === null ? 0 : Math.max(MIN_READER_HEIGHT, windowHeight - readerTop - TAB_BAR_SPACE);
 
@@ -2011,7 +2024,9 @@ export default function LectureScreen() {
         end_offset: target.end,
         note_text: noteDraft.trim(),
       }),
-    onSuccess: () => {
+    onSuccess: (created) => {
+      // The row the server made, so stepping back knows what to delete.
+      pushUndo({ created: [created], removed: [] });
       queryClient.invalidateQueries({ queryKey: ["annotations", id] });
       setComposing(null);
       setNoteDraft("");
@@ -2036,21 +2051,64 @@ export default function LectureScreen() {
     setViewingNote(null);
   }
 
+  // Bare requests: reporting and refetching belong to `applyAnnotations`
+  // below, which every undoable change goes through, so that a caller cannot
+  // make one without the other.
   const deleteAnnotationMutation = useMutation({
     mutationFn: (annotationId: string) => getApiClient().deleteAnnotation(id, annotationId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["annotations", id] });
-      setViewingNote(null);
-    },
   });
 
   const createAnnotationMutation = useMutation({
     mutationFn: (body: AnnotationCreateRequest) => getApiClient().createAnnotation(id, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["annotations", id] }),
-    onError: saveFailed,
   });
 
-  function handleSelectionSettled(blockIndex: number, start: number, end: number) {
+  /**
+   * Applies a set of deletions and creations, and hands back what was
+   * created -- or null if any of it failed.
+   *
+   * The web's `apply` (learn/[id]/page.tsx). Awaited rather than fired and
+   * forgotten, which is what the undo stack needs: a step has to name the
+   * rows it made, and those ids only exist once the server has answered.
+   */
+  async function applyAnnotations(
+    remove: Annotation[],
+    create: AnnotationCreateRequest[],
+  ): Promise<Annotation[] | null> {
+    try {
+      await Promise.all(remove.map((mark) => deleteAnnotationMutation.mutateAsync(mark.id)));
+      return await Promise.all(create.map((body) => createAnnotationMutation.mutateAsync(body)));
+    } catch {
+      saveFailed();
+      return null;
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ["annotations", id] });
+    }
+  }
+
+  function pushUndo(op: AnnotationUndoOp<Annotation>) {
+    undoStack.current = pushAnnotationUndo(undoStack.current, op);
+    setUndoDepth(undoStack.current.length);
+  }
+
+  /** One step back in the text view: whatever that change created is
+   * deleted, and whatever it removed is made again. */
+  async function undoAnnotation() {
+    const op = undoStack.current.pop();
+    setUndoDepth(undoStack.current.length);
+    if (!op) return;
+    await applyAnnotations(op.created, op.removed.map(recreateRequest));
+  }
+
+  /** The note on screen, deleted -- and undoable, unlike editing its text.
+   * A note has no restore endpoint, so stepping back makes a new row with
+   * the same anchor and words. */
+  async function deleteNote(note: Annotation) {
+    if (!(await applyAnnotations([note], []))) return;
+    pushUndo({ created: [], removed: [note] });
+    setViewingNote(null);
+  }
+
+  async function handleSelectionSettled(blockIndex: number, start: number, end: number) {
     if (start === end) return;
 
     if (activeTool?.type === "note") {
@@ -2069,18 +2127,13 @@ export default function LectureScreen() {
     // stacking a second colour on top of the first did instead.
     if (activeTool?.type === "highlight" || activeTool?.type === "eraser") {
       const { remove, keep } = clearHighlightRange(annotations, blockIndex, start, end);
-      for (const mark of remove) deleteAnnotationMutation.mutate(mark.id);
-      for (const piece of keep) {
-        createAnnotationMutation.mutate({
-          type: "highlight",
-          block_index: blockIndex,
-          start_offset: piece.start,
-          end_offset: piece.end,
-          color: piece.mark.color,
-        });
-      }
+      const create: AnnotationCreateRequest[] = keep.map((piece) => ({
+        ...recreateRequest(piece.mark),
+        start_offset: piece.start,
+        end_offset: piece.end,
+      }));
       if (activeTool.type === "highlight") {
-        createAnnotationMutation.mutate({
+        create.push({
           type: "highlight",
           block_index: blockIndex,
           start_offset: start,
@@ -2088,6 +2141,13 @@ export default function LectureScreen() {
           color: activeTool.color,
         });
       }
+      // A drag that found nothing to trim and is laying nothing down is not
+      // a change, and must not cost a press of Undo that does nothing.
+      if (remove.length === 0 && create.length === 0) return;
+      const created = await applyAnnotations(remove, create);
+      // The whole drag is one step: the marks it cut, the pieces it put back
+      // and the colour it laid down all go back together.
+      if (created) pushUndo({ created, removed: remove });
     }
   }
 
@@ -2486,9 +2546,12 @@ export default function LectureScreen() {
               (current) => TEXT_SCALES[(TEXT_SCALES.indexOf(current) + 1) % TEXT_SCALES.length]!,
             )
           }
-          undoAvailable={canvasReader}
+          undoAvailable={canvasReader || textReader}
           canUndo={canUndo}
-          onUndo={() => readerRef.current?.undo()}
+          onUndo={() => {
+            if (canvasReader) readerRef.current?.undo();
+            else void undoAnnotation();
+          }}
         />
 
         <Pressable
@@ -2661,7 +2724,7 @@ export default function LectureScreen() {
                     <Text style={styles.modalButtonText}>{t("common.close")}</Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => viewingNote && deleteAnnotationMutation.mutate(viewingNote.id)}
+                    onPress={() => void (viewingNote && deleteNote(viewingNote))}
                     style={styles.modalButton}
                     accessibilityRole="button"
                   >

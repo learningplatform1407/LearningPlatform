@@ -53,3 +53,12 @@ Backend: `services/api/app/notifications/`, API `/v1/me/notifications`.
 9. **No push yet.** The clients refetch every minute and on focus. Push
    notifications are a later step.
 10. **Not over the lesson reader**, whose top edge belongs to its own notch.
+11. **A notification's destination must clear the phone's tab bar.** Acting on
+    one lands on Feed, Exams, Plan or a profile, and on a phone `NotchTabBar`
+    floats over the content with no height in the layout — so a screen that
+    does not leave room for it hides the end of its own list behind the bar,
+    unreachable, because a scroll view cannot scroll past its content. That is
+    what "notifications don't appear in full when you open them" turned out to
+    be. Every scrolling screen in the tab navigator takes the allowance from
+    `useTabBarSpace()` (`lib/ui/layout.ts`), which is zero on a tablet, where
+    the sidebar replaces the bar.

@@ -357,9 +357,10 @@ test("Undo is offered over a PDF page, greyed out until something is marked", as
   renderScreen();
   await screen.findByText("Hello world");
 
-  // The text view has no undo of its own on mobile, so the notch does not
-  // offer one there.
-  expect(screen.queryByLabelText("Undo")).toBeNull();
+  // The text view has a stack of its own now, so the notch offers Undo
+  // there too -- greyed out until that lesson's annotations are changed.
+  const textUndo = screen.getByLabelText("Undo");
+  expect(textUndo.props.accessibilityState.disabled).toBe(true);
 
   fireEvent.press(screen.getByText("PDF"));
   const undo = await screen.findByLabelText("Undo");
@@ -402,6 +403,108 @@ test("leaving the PDF view takes its undo history with it", async () => {
   fireEvent.press(screen.getByText("PDF"));
 
   expect((await screen.findByLabelText("Undo")).props.accessibilityState.disabled).toBe(true);
+});
+
+test("undoing a highlight in the text view deletes the mark it made", async () => {
+  mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("alpha beta gamma delta"));
+  mockListAnnotations.mockResolvedValue([]);
+  mockCreateAnnotation.mockResolvedValue({
+    id: "new1",
+    document_version_id: "v1",
+    type: "highlight",
+    block_index: 0,
+    start_offset: 6,
+    end_offset: 16,
+    note_text: null,
+    color: "green",
+    created_at: "2026-01-01",
+  });
+
+  renderScreen();
+  await screen.findByText("alpha beta gamma delta");
+
+  fireEvent.press(screen.getByLabelText("Highlight — green"));
+  await markLetters("alpha beta gamma delta", 6, 15); // "beta gamma"
+  await waitFor(() => expect(mockCreateAnnotation).toHaveBeenCalled());
+
+  // Marking armed the notch; stepping back deletes the row it just made.
+  const undo = await screen.findByLabelText("Undo");
+  await waitFor(() => expect(undo.props.accessibilityState.disabled).toBe(false));
+  fireEvent.press(undo);
+
+  await waitFor(() => expect(mockDeleteAnnotation).toHaveBeenCalledWith("d1", "new1"));
+  // And the stack is empty again, so the button goes back to being inert.
+  await waitFor(() =>
+    expect(screen.getByLabelText("Undo").props.accessibilityState.disabled).toBe(true),
+  );
+});
+
+test("undoing a note deletes the note that was written", async () => {
+  mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world again"));
+  mockListAnnotations.mockResolvedValue([]);
+  mockCreateAnnotation.mockResolvedValue({
+    id: "n1",
+    document_version_id: "v1",
+    type: "margin_note",
+    block_index: 0,
+    start_offset: 0,
+    end_offset: 11,
+    note_text: "About the opening",
+    color: null,
+    created_at: "2026-01-01",
+  });
+
+  renderScreen();
+  await screen.findByText("Hello world again");
+
+  fireEvent.press(screen.getByLabelText("Note"));
+  await screen.findByTestId("markable-paragraph-0");
+  await markLetters("Hello world again", 0, 10);
+  fireEvent.changeText(await screen.findByPlaceholderText("Note..."), "About the opening");
+  fireEvent.press(screen.getByText("Save"));
+  await waitFor(() => expect(mockCreateAnnotation).toHaveBeenCalled());
+
+  fireEvent.press(await screen.findByLabelText("Undo"));
+  await waitFor(() => expect(mockDeleteAnnotation).toHaveBeenCalledWith("d1", "n1"));
+});
+
+test("undoing a deleted note writes it again, anchor and words intact", async () => {
+  mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+  mockListAnnotations.mockResolvedValue([
+    {
+      id: "a1",
+      document_version_id: "v1",
+      type: "margin_note",
+      block_index: 0,
+      start_offset: null,
+      end_offset: null,
+      note_text: "Remember this",
+      color: null,
+      created_at: "2026-01-01",
+    },
+  ]);
+
+  renderScreen();
+
+  fireEvent.press(await screen.findByText("note"));
+  fireEvent.press(await screen.findByText("Delete"));
+  await waitFor(() => expect(mockDeleteAnnotation).toHaveBeenCalledWith("d1", "a1"));
+
+  fireEvent.press(await screen.findByLabelText("Undo"));
+
+  // A note has no restore endpoint, so it comes back as a new row carrying
+  // the same anchor and the same words -- and without the identity the
+  // server gives a fresh one.
+  await waitFor(() =>
+    expect(mockCreateAnnotation).toHaveBeenCalledWith("d1", {
+      type: "margin_note",
+      block_index: 0,
+      start_offset: null,
+      end_offset: null,
+      note_text: "Remember this",
+      color: null,
+    }),
+  );
 });
 
 test.each(["failed", "processing"] as const)(
@@ -1385,6 +1488,7 @@ test("a second colour over a highlight replaces the part it covers", async () =>
     block_index: 0,
     start_offset: 0,
     end_offset: 6,
+    note_text: null,
     color: "yellow",
   });
   expect(mockCreateAnnotation).toHaveBeenCalledWith("d1", {
@@ -1392,6 +1496,7 @@ test("a second colour over a highlight replaces the part it covers", async () =>
     block_index: 0,
     start_offset: 16,
     end_offset: 22,
+    note_text: null,
     color: "yellow",
   });
   // ...and only the new colour covers the words that were marked.
@@ -1432,6 +1537,7 @@ test("the eraser splits a highlight when the erased words are in the middle", as
     block_index: 0,
     start_offset: 0,
     end_offset: 6,
+    note_text: null,
     color: "blue",
   });
   expect(mockCreateAnnotation).toHaveBeenCalledWith("d1", {
@@ -1439,6 +1545,7 @@ test("the eraser splits a highlight when the erased words are in the middle", as
     block_index: 0,
     start_offset: 16,
     end_offset: 22,
+    note_text: null,
     color: "blue",
   });
 });

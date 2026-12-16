@@ -12,6 +12,7 @@ import { FollowButton, UserAvatar } from "@/lib/social";
 import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { Tag } from "@/lib/ui/primitives";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 /** Another learner's profile: who they are and the same stats block your own
  * Profile screen shows. Private and unknown users are both a 404 from the
@@ -19,6 +20,7 @@ import { Tag } from "@/lib/ui/primitives";
 export default function PublicProfileScreen() {
   const { t, language } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const { userId } = useLocalSearchParams<{ userId: string }>();
   const me = useQuery({ queryKey: ["me"], queryFn: () => getApiClient().getMe() });
   const profile = useQuery({
@@ -67,7 +69,10 @@ export default function PublicProfileScreen() {
     .join(" · ");
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
+    >
       <View style={styles.header}>
         <UserAvatar url={user.avatar_url} name={user.display_name} size="lg" />
         <View style={styles.identity}>
