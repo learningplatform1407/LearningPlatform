@@ -32,19 +32,19 @@ replaces them.
 
 ## 2. Decisions
 
-| Decision                                                               | Rationale                                                                                                                                           |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Separate `lecture_pdfs` table, not a `DocumentVersion` variant         | §1. No `extracted_content`, no versioning, no block anchors — it would be a `DocumentVersion` with half its columns permanently null.               |
-| One PDF per lesson, enforced by a unique FK                            | A lesson has one official book. Multiple editions would need an edition-picker in the reader that nothing asks for.                                 |
-| Replacing the PDF wipes all ink, unconditionally                       | §3.                                                                                                                                                 |
-| Replacing the lecture text carries annotations forward by content hash | §4. The opposite choice, and the asymmetry is the point.                                                                                            |
-| Ink stored as a whole `Stroke[]` per page, replaced by PUT             | Matches `NotebookEntry.strokes`, already proven. Per-stroke rows would buy concurrent editing that one user on one page does not need.              |
-| Word highlights stored beside the ink, as rectangles                   | §6.1. Same row, same lifecycle (per user, per page, wiped on replace); rectangles in page units so any client can draw them without a text layer.   |
-| Stroke points normalized to `[0, 1]`                                   | Zoom-independent: the same array renders correctly at any scale and on any screen, which is also what lets web and mobile share one storage format. |
-| Ink in a writing margin stored _outside_ `[0, 1]`                      | §6.2. The page stays the coordinate system; a margin is a wider window onto it, so turning margins on changes nothing already drawn.                |
-| `page_count` is the only page metadata stored                          | §5.                                                                                                                                                 |
-| Page rendering owned entirely by the clients                           | pdf.js on web, react-native-pdf on mobile. The backend never rasterizes a page; it stores a file and some ink.                                      |
-| Ink is per `(pdf, page, user)`, never shared                           | Annotations are personal. There is no "class notes" mode and no sharing surface.                                                                    |
+| Decision                                                               | Rationale                                                                                                                                                                                        |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Separate `lecture_pdfs` table, not a `DocumentVersion` variant         | §1. No `extracted_content`, no versioning, no block anchors — it would be a `DocumentVersion` with half its columns permanently null.                                                            |
+| One PDF per lesson, enforced by a unique FK                            | A lesson has one official book. Multiple editions would need an edition-picker in the reader that nothing asks for.                                                                              |
+| Replacing the PDF wipes all ink, unconditionally                       | §3.                                                                                                                                                                                              |
+| Replacing the lecture text carries annotations forward by content hash | §4. The opposite choice, and the asymmetry is the point.                                                                                                                                         |
+| Ink stored as a whole `Stroke[]` per page, replaced by PUT             | Matches `NotebookEntry.strokes`, already proven. Per-stroke rows would buy concurrent editing that one user on one page does not need.                                                           |
+| Word highlights stored beside the ink, as rectangles                   | §6.1. Same row, same lifecycle (per user, per page, wiped on replace); rectangles in page units so any client can draw them without a text layer.                                                |
+| Stroke points normalized to `[0, 1]`                                   | Zoom-independent: the same array renders correctly at any scale and on any screen, which is also what lets web and mobile share one storage format.                                              |
+| Ink in a writing margin stored _outside_ `[0, 1]`                      | §6.2. The page stays the coordinate system; a margin is a wider window onto it, so turning margins on changes nothing already drawn.                                                             |
+| `page_count` is the only page metadata stored                          | §5.                                                                                                                                                                                              |
+| Page rendering: pdf.js on web, a backend-rendered image on mobile      | §6. Mobile had no renderer that could be zoomed with an overlay on it, so the API rasterizes a page on request (mobile-pdf-canvas.md §3.1). Web renders client-side, where pdf.js already works. |
+| Ink is per `(pdf, page, user)`, never shared                           | Annotations are personal. There is no "class notes" mode and no sharing surface.                                                                                                                 |
 
 ## 3. Replacing the PDF wipes all ink
 
@@ -99,13 +99,17 @@ The bound is **asymmetric, on purpose**:
 - `page_number >= 1` is enforced on both read and write, in the router. Pages are 1-based on both
   clients; 0 and negatives are nonsense either way.
 - `page_number <= page_count` is enforced on **write only**, in the service. pymupdf counted
-  `page_count` server-side while pdf.js and react-native-pdf each count their own. The two agree for
-  any PDF all of them can open, but if they ever disagreed on a real document, refusing the _read_
-  would blank a page the user can plainly see, whereas refusing the _write_ only fails the save.
-  Reads of an out-of-range page return `[]` and cost nothing.
+  `page_count` server-side while pdf.js counts its own. The two agree for any PDF both can open, but
+  if they ever disagreed on a real document, refusing the _read_ would blank a page the user can
+  plainly see, whereas refusing the _write_ only fails the save. Reads of an out-of-range page
+  return `[]` and cost nothing.
 
-Both clients additionally clamp navigation to `min(nativePageCount, page_count)`, so a user is never
-offered a page they could draw on but not save.
+A page image is the exception: a page past the end is a `404` there, because there is no empty
+image to answer with and a client asking for one is asking for a page that does not exist.
+
+Web clamps navigation to `min(nativePageCount, page_count)`, so a user is never offered a page they
+could draw on but not save. Mobile has no count of its own any more — it lays out exactly
+`page_count` pages — so the two cannot disagree there at all.
 
 ## 6. Clients
 
@@ -115,21 +119,30 @@ On web, pdf.js renders into a `<canvas>` the app owns, so the app knows the page
 geometry at all times and can position a transparent ink overlay on top of it. Zoom is the app's own
 state, so the overlay follows it.
 
-On mobile, react-native-pdf is a native view that owns its own pan and zoom. Its public API exposes
-the current scale (`onScaleChanged`) but **no pan-offset callback at all** — verified against the
-installed `index.d.ts`, not assumed. A separately-rendered overlay therefore cannot be kept aligned
-while the user pans a zoomed page.
+On mobile there is **no PDF renderer in the app at all** any more. A page is an image rendered by
+the API (`GET /v1/documents/{id}/pages/{n}/image?width=`), with the highlights and the ink laid over
+it in the same page coordinates — the same composition the web makes from pdf.js and SVG, so the
+app knows the page's exact geometry on both platforms.
 
-So mobile does not use one zoomable viewer. Like the web, it shows a **column of page cards**, each
-its own `singlePage` native view at a fixed fit-width size with touches off. A page that never pans
-or zooms has known geometry, so its highlights and ink sit exactly on it and are always visible, and
-the tools in the lesson's tool notch (markers, pen, eraser) work on it directly. Only pages within a
-screen of the visible area are rendered; the first page loads before the rest, because its download
-fills react-native-pdf's file cache (`source.cache`, keyed by the storage path, which a replacement
-never reuses) that the other pages then read from.
+That replaced a `react-native-pdf` view per page, which could not get further: it reported the
+current scale but **no pan offset at all** (verified against the installed `index.d.ts`), so an
+overlay could never follow a panned page; and it reloaded its pdfium document on every prop update
+while recycling it on every unmount, racing its own render thread —
+`RuntimeException: Get page pdf document null`, on a real device, after the page-index windowing
+that was supposed to stop it. [`mobile-pdf-canvas.md`](./mobile-pdf-canvas.md) is the whole account.
 
-The cost: no pinch-zoom on mobile. While the pen or eraser is up, a drag draws or erases, so the
-lesson stops scrolling until the tool is put down.
+Like the web, mobile shows a **column of page cards**. Only the page being read and a couple either
+side hold an image (fewer the further the reader has zoomed in, since each image costs more memory);
+the rest are the space they take in the column and nothing else — a 400-page book would otherwise
+mount four hundred cards, labels and overlay layers at once. Each page asks for the rung of the
+API's width ladder that matches its size on screen, so zooming in fetches more pixels rather than
+magnifying the ones already there; only the page being read takes the zoomed rung, and the ones
+either side sharpen as the reader reaches them. `mobile-pdf-canvas.md` §3.6 has the rest of what a
+mounted page costs, which is what Android notices and an older phone notices more.
+
+The tools in the lesson's tool notch (markers, pen, eraser) work on a page directly. While the pen
+or eraser is up, a drag draws or erases, so the lesson stops scrolling until the tool is put down —
+and a pinch is offered only with no tool in hand, by the same rule.
 
 ### 6.1 Highlights on PDF pages
 
@@ -148,7 +161,7 @@ Two rules keep the clients from treading on each other:
 - **Creating highlights needs the page's words**, and a scanned page (no text) says so instead of
   failing silently.
 
-react-native-pdf exposes no text, so mobile gets the words from the server:
+A page image carries no text, so mobile gets the words from the server:
 `GET /v1/documents/{id}/pages/{n}/words` returns each word with its box in the same page units and a
 `line` id, read with pymupdf (`page.get_text("words")`, turned by the page's rotation matrix into the
 page as displayed). Mobile marks by two taps, the first word and the last, and joins the words of
@@ -164,7 +177,7 @@ Every page can have a strip either side to write notes in. **On web it is a
 toggle** in the lesson's tool notch (`M`), off by default — a reader's
 preference, not a property of the PDF, so two people reading the same lesson
 can disagree. **On mobile every page simply has them**, with no toggle; §6.2.1
-is why.
+is why, and why that reason has since expired without the toggle being built.
 
 **The page remains the coordinate system.** A margin is 18% of the page's
 width, and ink in the left one lands at an `x` between `-0.18` and `0`, in the
@@ -232,14 +245,14 @@ margins only made it somewhere people linger.
 
 #### 6.2.1 Why mobile has no toggle
 
-Toggling margins resizes every page. On mobile that meant, in one frame: a new
-`style` width and height on every mounted `<Pdf>`, so every visible page
-re-renders its bitmap; and a shorter page, so more fit on screen and several
-more `<Pdf>` instances mount, each opening the same file.
+Toggling margins resizes every page. When a page was a native `<Pdf>`, that
+meant, in one frame: a new `style` width and height on every mounted view, so
+every visible page re-rendered its bitmap; and a shorter page, so more fit on
+screen and several more instances mounted, each opening the same file.
 
 AndroidPdfViewer renders bitmaps on its own `HandlerThread` and recycles the
 `PdfDocument` when a view detaches, without cancelling the jobs already queued
-against it. A burst like the above reliably lands one of those jobs on a
+against it. A burst like the above reliably landed one of those jobs on a
 recycled document:
 
 ```
@@ -249,24 +262,122 @@ java.lang.RuntimeException: Get page pdf document null
   com.github.barteksc.pdfviewer.RenderingHandler.handleMessage
 ```
 
-That race is the library's and is not ours to fix. What is ours is not to put
-a button on it. Constant margins mean a mobile page's size changes only on
-rotation — exactly the exposure it had before margins existed, which is also
-why this was never seen before.
+That race was the library's and was never ours to fix. What was ours was not
+to put a button on it.
 
-So the toggle is web-only, where pages are plain DOM and a resize is free. The
-cost on mobile is a page about 73% of the column's width whether or not anyone
-writes beside it, which is the trade: a smaller page, or a feature that
-crashes the app. Giving mobile a narrower margin to claw some of that back is
-**not** a free change — the fraction is what the stored x range means, so the
-two platforms would stop agreeing on where a margin note sits.
+**That reason has expired.** There is no `<Pdf>` and no pdfium document to
+recycle: a page is an image in a box, and a page changing size is now the
+ordinary case — zoom does it on every pinch. Bringing the toggle back is a UI
+change with nothing standing in its way, and it has simply not been done
+(mobile-pdf-canvas.md §3.5). Until it is, the cost stands: a page about 73% of
+the column's width whether or not anyone writes beside it.
 
-A proper fix is a follow-up: render the `<Pdf>` at a stable width and scale
-the container with a transform, so the native view never resizes. It needs a
-device to verify, which is why it is not in the change that introduced the
-margins.
+Giving mobile a narrower margin to claw some of that back is still **not** a
+free change — the fraction is what the stored `x` range means, so the two
+platforms would stop agreeing on where a margin note sits.
 
-### 6.3 Three gotchas worth keeping
+#### 6.2.2 Pinch to zoom
+
+Every visible page is drawn into one Skia canvas and moved by one transform
+— `{ scale, tx, ty }` in three Reanimated shared values
+(`apps/mobile/src/lib/pdf-reader.tsx`, geometry in `pdf-reader-geometry.ts`),
+under the `GestureHandlerRootView` that `app/_layout.tsx` mounts, without
+which a `GestureDetector` throws rather than quietly doing nothing. **Zoom is
+not a layout**: a pinch changes three numbers on the UI thread and Skia
+redraws, so nothing is measured again and no page is re-rasterised. See the
+canvas doc §3.2 for why it stopped being one, and what that cost.
+
+The ink that follows is unchanged by any of it: a stroke is still points as
+fractions of the page, and a width as a fraction of the page's width.
+
+What follows describes the reader this replaced, kept because the reasoning
+still holds and because it is one constant away (`CANVAS_READER`):
+
+- **The library owns the touch maths.** It reports the scale and the focal
+  point. Nothing in the app counts touches or measures the distance between
+  them, which is what the first attempt did — and what crashed on iOS, where a
+  gesture the system takes away arrives through `onResponderTerminate` with no
+  touch list at all: `TypeError: Cannot convert undefined value to object`.
+  `onFinalize` covers that case, and it is where the lesson's scroll is
+  unlocked, so a gesture that is taken away cannot leave the screen frozen.
+- **Zoom is a layout change, committed once per gesture.** During the pinch
+  the fingers get a transform on the column, anchored at the midpoint
+  between them — answered immediately, nothing laid out underneath — and on
+  release the zoom commits, in the same render that returns the transform
+  to 1. The page, its margins, the highlights, the
+  mark layer and the ink canvas are then all laid out at the new size, so
+  everything stays crisp and keeps sitting exactly where it sat; the page
+  image asks for a sharper rung of the width ladder to fill its box, and the
+  fit-width image stays up until that has loaded.
+- **The content under the fingers stays under the fingers**, on both axes
+  (`scrollAfterZoom`): the lesson is told where to scroll to, and the
+  horizontal pan scrolls itself. The same anchor places the live transform
+  and those scrolls, so nothing jumps when one hands over to the other.
+  Anchoring the column's corner instead — the first version of this — makes a
+  zoom feel like it drags the page away from you, and so does trusting the
+  focal point the gesture reports at its _start_, which on Android is the
+  first finger down rather than the midpoint. Both are written up in
+  [`mobile-pdf-canvas.md`](./mobile-pdf-canvas.md) §3.3, along with why the
+  live phase stays React state.
+- **A pinch is two fingers and no tool in hand**; one finger is still a
+  scroll, and sideways panning of a zoomed page is the horizontal
+  `ScrollView` the pages already sat in, inert at fit-width **and whenever a
+  tool is up** — see §6.3.
+- **A double tap toggles fit-width and 2×**, anchored where it landed, and
+  commits through the same path as a pinch. Zooming out by pinch is fiddly on
+  Android by construction — its scale detector abandons the gesture once the
+  fingers are within about 27mm — so there has to be another way back.
+
+Stored ink is a fraction of the page either way, so nothing about zoom reaches
+the server and a stroke drawn at 3× is in the same place at 1×.
+
+The ceiling is the ladder: it tops out at 1920px, about three times the pixels
+a phone's column has at fit-width, which is where `MAX_ZOOM` comes from. Past
+that a reader would be magnifying an image again.
+[`mobile-pdf-canvas.md`](./mobile-pdf-canvas.md) §4 has what is left — pencil
+against finger, and tiling if the numbers ever call for it.
+
+### 6.3 With a tool in hand, drags belong to the tool — and a JS responder cannot enforce that
+
+Reported as: on an iPhone, a stroke only starts if the first movement is
+**vertical**; begin it sideways and nothing is drawn. Two different native
+recognisers were taking the touch, and the canvas had no way to stop either.
+
+**Why it cannot defend itself.** `DrawingCanvas` claims the responder on
+touch-down and refuses every hand-over request
+(`onResponderTerminationRequest: () => false`), but that is only consulted
+during _JS_ responder negotiation. A UIKit recogniser does not ask — it
+cancels the touch, which arrives as `onResponderTerminate`, and the canvas
+drops the stroke it was drawing. The `return true` from its
+`onResponderGrant` (RN's `blockNativeResponder`) does not help either: on
+Fabric it reduces to `setIsJSResponder`, whose only consumer walks
+**upwards** from the scroll view, and the canvas is a _descendant_ of both
+scroll views, never an ancestor. So `scrollEnabled` is the only thing that
+actually protects a stroke — and it was set on one axis only.
+
+1. **The sideways pan had no tool guard.** The pinch was `enabled(tool ===
+null)` but the horizontal `ScrollView` was only
+   `pannable && !pinching`. A `UIScrollView`'s pan recogniser begins only
+   along an axis it can actually scroll, which is exactly why the _direction_
+   of the first movement decided the outcome: zoomed in, a sideways drag with
+   the pen down belonged to the scroll view. It now carries `tool === null`
+   too — one rule, the one the pen already followed for the lesson's own
+   scroll.
+2. **iOS's interactive back-swipe was live over the writing margin.** The
+   `learn/_layout.tsx` stack never set `gestureEnabled`, so
+   react-native-screens left the pop gesture on, and the ink canvas spans the
+   page **and both margins** — the left one sitting directly over the screen
+   edge that gesture owns. A left-to-right stroke started there was eaten by
+   navigation. The lesson screen now renders
+   `<Stack.Screen options={{ gestureEnabled: activeTool === null }} />`: the
+   edge swipe works while reading and stands down while a tool is up.
+
+The cost is deliberate and the same one the pen already imposed: with a tool
+in hand you cannot pan a zoomed page sideways, or swipe back, until you put it
+down. Stylus-vs-finger ([`mobile-pdf-canvas.md`](./mobile-pdf-canvas.md) §3.4)
+is what retires the whole rule.
+
+### 6.4 Three gotchas worth keeping
 
 **The pdf.js worker is a vendored static file.** `apps/web/public/pdf.worker.min.mjs` is a committed
 copy of pdfjs-dist's build output, loaded from an absolute URL rather than a bundler
@@ -286,8 +397,15 @@ to hit this, and the symptom is a blank page with no error.
 as one column), but undo is one stack for the whole lesson, and each entry records the page it
 belongs to and that page's previous `{ strokes, highlights }`. Undoing writes that snapshot back to
 _that_ page. An undo that only remembered the strokes would put them on whichever page is in view.
-On mobile, one `DrawingCanvas` is still reused across pages, and its `pageKey` prop guards the same
-mistake by discarding its history on a page turn.
+On mobile the notebook's `DrawingCanvas` is still reused across pages, and its `pageKey` prop guards
+the same mistake by discarding its history on a page turn.
+
+**Neither mobile reader has undo on a PDF page, and neither ever did.** `DrawingCanvas` keeps an
+undo stack, but its toolbar — the only way to reach it — is hidden whenever a parent owns the tools
+(`controlled`, which the lesson's tool notch always makes true). So the canvas reader, which writes
+a finished stroke straight into the page's cached ink, loses nothing here. It is still a gap worth
+closing: the notch has room for it, and a lesson's ink is one `PUT` per page, so one step back is
+one snapshot.
 
 ## 7. Status and `error_message`
 
@@ -302,36 +420,47 @@ Both ends of that have to be read, or the failure is silent at both:
   `error_message` — otherwise the admin who uploaded a corrupt file sees success while learners
   silently never get the toggle.
 
-## 8. Mobile needs a dev client
+## 8. Mobile runs on a dev client
 
-`react-native-pdf` and `react-native-blob-util` are bare native modules. **Expo Go cannot load
-them**, so the PDF reader is unavailable there and the screen fails at the native boundary rather
-than degrading.
+`react-native-pdf` and `react-native-blob-util` are **removed**. What draws a page now is
+`@shopify/react-native-skia`, `react-native-gesture-handler` and `react-native-reanimated`; of
+those, only Skia was added, at 2.14.0 — the version Expo pins for SDK 58, and one that happens to
+be in Expo Go, though this app runs its own dev client. Nothing here needs an Expo config plugin,
+and because `android/` and `ios/` already existed, **autolinking picked Skia up without a
+`prebuild`** — so none of §8.1's settings had to be re-pinned for it. A rebuild was still needed,
+since a dev client only contains the native modules that were in `package.json` when it was built.
 
-Running or shipping it needs a custom dev client:
+The app is still developed and shipped as a custom dev client for its other native modules:
 
 ```bash
 cd apps/mobile
 npx expo prebuild        # generates ios/ and android/
-npx expo run:android     # verified; iOS is untested -- see §8.3
+npx expo run:android     # or run:ios -- both have been run; see §8.3
 ```
-
-Both packages support the New Architecture, which RN 0.88 / Expo SDK 58 require —
-`react-native-pdf@7.0.5` ships a Fabric `codegenConfig`, checked against the installed package
-rather than assumed. Neither needs an Expo config plugin; standard autolinking picks them up during
-prebuild.
 
 ### 8.1 What `prebuild` alone does not get you
 
 Three things sit between "prebuild succeeded" and a rendered page. All found the hard way.
 
-**`trustAllCerts={false}` is mandatory, not a preference.** `react-native-pdf` defaults
-`trustAllCerts` to `true` (`index.js:103`) and forwards it as `trusty` to react-native-blob-util,
-which routes the download through `getUnsafeOkHttpClient`. That function throws outright —
-`IllegalStateException: Use of own trust manager but none defined` — because its shared trust
-manager is never initialised. **Every HTTPS PDF fails to load under the default prop.** Turning it
-off is also the correct posture: that path installs an all-trusting `TrustManager` plus a
-`hostnameVerifier` returning `true` for every host, defeating TLS on a signed Supabase URL.
+**A page image is fetched with an `Authorization` header, not a signed URL.** `expo-image` does the
+fetching and caches what it loads by URL, so the client hands it the address and the token
+(`api-client::pageImageUrl` and `authHeaders`); a page waits rather than requesting without one,
+since a `401` would be cached as a broken image. The ladder's discrete widths are what make that
+cache worth anything — one URL means one image, kept for a year.
+
+**One screenful is several concurrent requests, and the server has to expect that** — one download
+and one MuPDF thread at a time, both covered in
+[`mobile-pdf-canvas.md`](./mobile-pdf-canvas.md) §3.1.
+
+While reading those logs: `app/core/logging.py` puts the **root** logger at DEBUG in development, so
+`httpcore` narrated every TLS handshake, header and body chunk — which buries the app's own lines
+and costs a synchronous write per chunk on the request path. `httpx`, `httpcore` and `urllib3` are
+pinned to WARNING regardless of the app's level.
+
+(Historical, and no longer reachable: `react-native-pdf` defaulted `trustAllCerts` to `true`, which
+routed the download through react-native-blob-util's `getUnsafeOkHttpClient` and threw
+`IllegalStateException: Use of own trust manager but none defined` on every HTTPS PDF. Both packages
+are gone; the lesson that survives is that a library's default can be both broken and insecure.)
 
 **`ANDROID_HOME` must be set, and the SDK must be current.** Gradle reports `SDK location not found`
 without it, and `spawn emulator ENOENT` has the same cause. Separately, Expo SDK 58's own modules
@@ -349,43 +478,47 @@ every lesson fails", which points away from the real cause.
 
 ### 8.2 Overlay geometry
 
-Each page card's size comes from the first page's `onLoadComplete` size (its aspect ratio) and the
-column's own **measured** width (`onLayout`), because react-native-pdf does not expose the native
-view's rendered page bounds to JS. Deriving it from window width minus an assumed parent padding looks
-equivalent and silently misaligns the ink as soon as that padding changes or the device rotates.
+Each page card's size comes from the first page image's own dimensions (its aspect ratio, reported by
+`expo-image`'s `onLoad`) and the column's own **measured** width (`onLayout`), times the zoom.
+Deriving the width from the window minus an assumed parent padding looks equivalent and silently
+misaligns the ink as soon as that padding changes or the device rotates.
 
-Verified on an Android emulator: ink drawn on web renders in the right place inside the native view,
-and ink drawn on the emulator renders in the right place on web. That round-trip in both directions
-is the real test of the `[0, 1]` normalisation in §2 — two renderers, one storage format, no
-conversion layer.
+The margins are rounded to whole points **first** and the page takes the remainder, so page plus
+margins is exactly the column at fit-width; rounding the page instead left it a fraction of a point
+too wide, which is a scrollbar on every lesson.
+
+Verified on an Android emulator: ink drawn on web renders in the right place on the device, and ink
+drawn on the device renders in the right place on web. That round-trip in both directions is the real
+test of the `[0, 1]` normalisation in §2 — two renderers, one storage format, no conversion layer.
 
 ### 8.3 iOS
 
-**Everything above was confirmed on Android first.** The reader has since been run on an iPhone,
-which found one thing this file had not predicted, below; the rest of this section is still a
-checklist rather than a description.
+**Everything here was confirmed on Android first.** iOS has since found two things this file did not
+predict, and both are now gone with the library that caused them:
 
-**The page takes no touches.** `scrollEnabled={false}` stops the native viewer from scrolling, but
-it does not stop it from _claiming_ the gesture: on iOS, PDFKit's own scroll view swallowed every
-drag that began over a page, so dragging on the lesson scrolled nothing and only the gaps beside the
-pages worked. The page subtree is wrapped in a `pointerEvents="none"` layer
-(`apps/mobile/src/lib/pdf-lesson-view.tsx`), which costs nothing: zoom and paging are already off,
-and marking and ink are sibling layers above it, so they still receive their touches. Android
-tolerated the same markup, which is why Android testing never surfaced it.
+- **PDFKit swallowed every drag.** `scrollEnabled={false}` stopped the native viewer from scrolling
+  but not from _claiming_ the gesture, so dragging on the lesson scrolled nothing and only the gaps
+  beside the pages worked. A `pointerEvents="none"` layer around the page fixed it, and the page
+  image keeps that layer — it wants no touches either, since zoom belongs to the column's pinch and
+  marking and ink are sibling layers above it. Android tolerated the same markup, which is why
+  Android testing never surfaced it.
+- **A hand-rolled pinch crashed.** §6.2.2. iOS terminates a responder without a touch list; the
+  gesture library is the fix, and the reason that code no longer exists.
+- **The system back-swipe ate strokes.** §6.3. The interactive pop gesture was live over the page's
+  left writing margin, and a native recogniser beats a JS responder every time, so a stroke started
+  there was cancelled and discarded. It now stands down while a tool is in hand. Android has no
+  equivalent edge gesture here, which is why this was an iPhone-only report.
 
 Building it needs **full Xcode**, not just the Command Line Tools — `xcode-select -p` pointing at
 `/Library/Developer/CommandLineTools` means `xcodebuild` does not exist and `expo run:ios` cannot
 work. CocoaPods is a separate prerequisite and is not sufficient on its own.
 
-Four things are known to differ, and none of them have been exercised:
+Three things are known to differ, and none of them have been exercised:
 
-- **The `trustAllCerts` failure was diagnosed in `ReactNativeBlobUtilUtils.java`** — Android-specific
-  code. iOS has its own networking implementation, so that exception may not arise there at all. The
-  prop is set to `false` for both platforms regardless, because trusting every certificate is wrong
-  on either, but whether iOS _needed_ it is unknown.
-- **Overlay geometry** (§8.2) depends on what react-native-pdf's native view reports to
-  `onLoadComplete` and what the container measures via `onLayout`. The JS is shared; the native
-  view is not. Misalignment between ink and page is the thing to look for first.
+- **Overlay geometry** (§8.2) depends on the size `expo-image` reports on load and what the
+  container measures via `onLayout`. Both are shared code now, where the old native view was not,
+  so this is far less exposed — but misalignment between ink and page is still the thing to look
+  for first.
 - **Safe-area insets.** `edgeToEdgeEnabled` is an Android Gradle property, so the specific mechanism
   in HARDEN-9 does not apply. `app/_layout.tsx` now pads every screen by `insets.top`, and
   `ThemeProvider` paints the window behind the root view with the theme's background

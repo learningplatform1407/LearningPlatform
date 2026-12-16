@@ -1,7 +1,7 @@
 import { lightColors } from "@lp/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import { router } from "expo-router";
 
 import LectureScreen from "../[id]";
@@ -68,10 +68,9 @@ jest.mock("@/lib/supabase", () => ({
   supabase: { storage: { from: () => ({ createSignedUrl: mockCreateSignedUrl }) } },
 }));
 
-// PdfLessonView drives react-native-pdf (native view, no Jest build) --
+// PdfLessonView draws page images and owns a native pinch gesture --
 // stubbed here so these tests can verify the screen's mode toggle wiring
-// (which component renders, with which props) without exercising real PDF
-// rendering at all.
+// (which component renders, with which props) without drawing a page.
 jest.mock("@/lib/pdf-lesson-view", () => {
   // jest.mock()'s factory is hoisted above the module's imports and may not
   // reference an out-of-scope variable, so a top-level `import { Text }`
@@ -82,20 +81,61 @@ jest.mock("@/lib/pdf-lesson-view", () => {
   return {
     PdfLessonView: ({
       documentId,
-      storagePath,
       tool,
     }: {
       documentId: string;
-      storagePath: string;
       tool: { type: string; color?: string } | null;
     }) => (
       <>
-        <Text testID="pdf-lesson-view">
-          {documentId}:{storagePath}
-        </Text>
+        <Text testID="pdf-lesson-view">{documentId}</Text>
         <Text testID="pdf-tool">{tool ? `${tool.type}:${tool.color ?? ""}` : "none"}</Text>
       </>
     ),
+  };
+});
+
+// The canvas reader is imported whether or not CANVAS_READER selects it,
+// and the real one pulls in Reanimated, whose native module is not here.
+// Nothing in this file renders it: the screen's job is to hand it a
+// document and a height, and pdf-reader.test.tsx tests what it draws.
+const mockReaderUndo = jest.fn(() => true);
+
+jest.mock("@/lib/pdf-reader", () => {
+  /* eslint-disable @typescript-eslint/no-require-imports */
+  const { Pressable, Text } = require("react-native");
+  const { useEffect, useImperativeHandle } = require("react");
+  /* eslint-enable @typescript-eslint/no-require-imports */
+  return {
+    PdfReader: ({
+      documentId,
+      tool,
+      height,
+      onUndoChange,
+      ref,
+    }: {
+      documentId: string;
+      tool: { type: string; color?: string } | null;
+      onUndoChange?: (canUndo: boolean) => void;
+      height: number;
+      ref?: React.Ref<{ undo: () => boolean }>;
+    }) => {
+      useImperativeHandle(ref, () => ({ undo: mockReaderUndo }), []);
+      // The real reader reports that it has nothing to step back from when
+      // it goes away, since the stack goes with it. The stub has to honour
+      // that part of the contract or this screen's half cannot be tested;
+      // the reader's half is tested in pdf-reader.test.tsx.
+      useEffect(() => () => onUndoChange?.(false), [onUndoChange]);
+      return (
+        <>
+          <Text testID="pdf-reader">{documentId}</Text>
+          <Text testID="pdf-reader-height">{String(height)}</Text>
+          <Text testID="pdf-tool">{tool ? `${tool.type}:${tool.color ?? ""}` : "none"}</Text>
+          {/* Stands in for a mark being made, which is the only thing that
+              gives the notch something to step back from. */}
+          <Pressable testID="pdf-made-a-mark" onPress={() => onUndoChange?.(true)} />
+        </>
+      );
+    },
   };
 });
 
@@ -104,6 +144,22 @@ let mockTabParam: string | undefined;
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), back: jest.fn(), navigate: jest.fn(), canGoBack: jest.fn() },
   useLocalSearchParams: () => ({ id: "d1", tab: mockTabParam }),
+  // The screen sets its own options -- it stands iOS's back-swipe down while
+  // a tool is in hand -- and there is no navigator here to receive them, so
+  // the mock renders them where a test can read them.
+  Stack: {
+    Screen: ({ options }: { options: { gestureEnabled?: boolean } }) => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { Text } = require("react-native");
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const React = require("react");
+      return React.createElement(
+        Text,
+        { testID: "screen-gesture-enabled" },
+        String(options.gestureEnabled),
+      );
+    },
+  },
 }));
 
 function renderScreen() {
@@ -252,12 +308,100 @@ test("switching to PDF mode renders the lecture PDF and hides the text content",
 
   fireEvent.press(pdfToggle);
 
-  expect(await screen.findByText("d1:lectures/book.pdf")).toBeTruthy();
+  expect(await screen.findByTestId("pdf-reader")).toBeTruthy();
   expect(screen.queryByText("Hello world")).toBeNull();
 
   fireEvent.press(screen.getByText("Text"));
   expect(await screen.findByText("Hello world")).toBeTruthy();
-  expect(screen.queryByTestId("pdf-lesson-view")).toBeNull();
+  expect(screen.queryByTestId("pdf-reader")).toBeNull();
+});
+
+test("the reader is given the screen below the title, and stops above the tab bar", async () => {
+  mockGetDocument.mockResolvedValue({
+    ...readyDocumentWithParagraph("Hello world"),
+    lecture_pdf: {
+      status: "ready",
+      error_message: null,
+      storage_path: "lectures/book.pdf",
+      page_count: 12,
+    },
+  });
+
+  renderScreen();
+  await screen.findByText("Hello world");
+  fireEvent.press(screen.getByText("PDF"));
+
+  const box = await screen.findByTestId("pdf-reader-box");
+  fireEvent(box, "layout", { nativeEvent: { layout: { x: 0, y: 300, width: 300, height: 0 } } });
+
+  // The bottom tab bar floats over the content, so the reader has to stop
+  // short of it: otherwise the foot of every page is behind the bar, and so
+  // is every tap meant for it.
+  const windowHeight = Dimensions.get("window").height;
+  const height = Number(screen.getByTestId("pdf-reader-height").props.children);
+  expect(height).toBe(windowHeight - 300 - 140);
+  expect(height).toBeGreaterThan(0);
+});
+
+test("Undo is offered over a PDF page, greyed out until something is marked", async () => {
+  mockGetDocument.mockResolvedValue({
+    ...readyDocumentWithParagraph("Hello world"),
+    lecture_pdf: {
+      status: "ready",
+      error_message: null,
+      storage_path: "lectures/book.pdf",
+      page_count: 12,
+    },
+  });
+
+  renderScreen();
+  await screen.findByText("Hello world");
+
+  // The text view has no undo of its own on mobile, so the notch does not
+  // offer one there.
+  expect(screen.queryByLabelText("Undo")).toBeNull();
+
+  fireEvent.press(screen.getByText("PDF"));
+  const undo = await screen.findByLabelText("Undo");
+  expect(undo.props.accessibilityState.disabled).toBe(true);
+
+  // Pressing it with nothing to undo must not reach the reader.
+  fireEvent.press(undo);
+  expect(mockReaderUndo).not.toHaveBeenCalled();
+
+  fireEvent.press(screen.getByTestId("pdf-made-a-mark"));
+  const armed = screen.getByLabelText("Undo");
+  expect(armed.props.accessibilityState.disabled).toBe(false);
+
+  fireEvent.press(armed);
+  expect(mockReaderUndo).toHaveBeenCalledTimes(1);
+});
+
+test("leaving the PDF view takes its undo history with it", async () => {
+  mockGetDocument.mockResolvedValue({
+    ...readyDocumentWithParagraph("Hello world"),
+    lecture_pdf: {
+      status: "ready",
+      error_message: null,
+      storage_path: "lectures/book.pdf",
+      page_count: 12,
+    },
+  });
+
+  renderScreen();
+  await screen.findByText("Hello world");
+  fireEvent.press(screen.getByText("PDF"));
+  await screen.findByTestId("pdf-reader");
+  fireEvent.press(screen.getByTestId("pdf-made-a-mark"));
+  expect(screen.getByLabelText("Undo").props.accessibilityState.disabled).toBe(false);
+
+  // The stack lives in the reader, so it goes when the reader does -- and
+  // the notch must not go on offering a step back into one that is gone.
+  fireEvent.press(screen.getByText("Text"));
+  await screen.findByText("Hello world");
+  fireEvent.press(screen.getByText("PDF"));
+
+  expect((await screen.findByLabelText("Undo")).props.accessibilityState.disabled).toBe(true);
 });
 
 test.each(["failed", "processing"] as const)(
@@ -280,7 +424,7 @@ test.each(["failed", "processing"] as const)(
     // perfectly readable, so the PDF simply isn't offered.
     expect(await screen.findByText("Hello world")).toBeTruthy();
     expect(screen.queryByText("PDF")).toBeNull();
-    expect(screen.queryByTestId("pdf-lesson-view")).toBeNull();
+    expect(screen.queryByTestId("pdf-reader")).toBeNull();
   },
 );
 
@@ -1740,6 +1884,26 @@ test("in the PDF view the same tools are in the tool notch, plus the pen", async
   expect(screen.getByTestId("pdf-tool").props.children).toBe("eraser:");
 });
 
+test("iOS's back-swipe stands down while a tool is in hand", async () => {
+  // The ink canvas covers the page's left writing margin, which is where
+  // that gesture lives, and a native recogniser beats a JS responder: a
+  // stroke started there was cancelled and discarded, so drawing only
+  // worked if the first movement was vertical.
+  mockGetDocument.mockResolvedValue(documentWithPdf());
+
+  renderScreen();
+  await screen.findByText("Hello world");
+  expect(screen.getByTestId("screen-gesture-enabled").props.children).toBe("true");
+
+  fireEvent.press(screen.getByText("PDF"));
+  fireEvent.press(await screen.findByLabelText("Pen"));
+  expect(screen.getByTestId("screen-gesture-enabled").props.children).toBe("false");
+
+  // Put it down and the swipe is back.
+  fireEvent.press(screen.getByLabelText("Pen"));
+  expect(screen.getByTestId("screen-gesture-enabled").props.children).toBe("true");
+});
+
 test("the contents show the whole chapter: its title, each sub-chapter, and every lesson", async () => {
   mockGetDocument.mockResolvedValue({
     ...readyDocumentWithParagraph("Hello world"),
@@ -1820,7 +1984,7 @@ test("the tool notch stays reachable with the pen in hand", async () => {
   renderScreen();
   await screen.findByText("Hello world");
   fireEvent.press(screen.getByText("PDF"));
-  await screen.findByText("d1:lectures/book.pdf");
+  await screen.findByTestId("pdf-reader");
 
   // The pen adds its three nib sizes, which is what tipped it over.
   fireEvent.press(screen.getByLabelText("Pen"));

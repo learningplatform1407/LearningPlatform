@@ -8,8 +8,10 @@ import {
   type GestureResponderEvent,
   type LayoutChangeEvent,
 } from "react-native";
-import Svg, { Path, Polyline } from "react-native-svg";
+import { Canvas, Path } from "@shopify/react-native-skia";
+import Svg, { Polyline } from "react-native-svg";
 
+import { ERASER_RADIUS, eraseStrokesAtPoint, STROKE_WIDTH } from "@/lib/pdf-ink-edit";
 import { radii, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { useI18n } from "@/lib/i18n";
@@ -32,14 +34,6 @@ export const NOTEBOOK_PEN_COLORS = [
   ...HIGHLIGHT_COLOR_NAMES.map((name, index) => ({ name, hex: pageColors.pens[index]! })),
 ];
 
-// The medium nib; the chosen size scales it.
-const STROKE_WIDTH = 0.006;
-
-// Normalized [0,1] hit radius for the eraser -- a touch point within this
-// distance of an existing stroke point removes it. Matches the web
-// DrawingCanvas's ERASER_RADIUS so the two feel the same.
-const ERASER_RADIUS = 0.02;
-
 /** The x range, in stored units, that the canvas's width covers. The whole
  * surface by default; a PDF page with writing margins passes a wider span,
  * so ink beside the page keeps page coordinates (see pdf-lesson-view). */
@@ -58,31 +52,6 @@ function strokePath(stroke: Stroke, width: number, height: number, span: XSpan):
         `${index === 0 ? "M" : "L"}${(point.x - span.from) * scale},${point.y * height}`,
     )
     .join(" ");
-}
-
-// Removes every point within `radius` of `point` from every stroke, then
-// splits each stroke's remaining points into separate strokes wherever a
-// removal broke a run -- erasing the middle of a stroke yields two shorter
-// strokes rather than one that jumps across the gap. A run of fewer than 2
-// points is dropped (a single point can't render a line).
-function eraseStrokesAtPoint(strokes: Stroke[], point: StrokePoint, radius: number): Stroke[] {
-  const result: Stroke[] = [];
-  for (const stroke of strokes) {
-    let run: StrokePoint[] = [];
-    for (const p of stroke.points) {
-      const dx = p.x - point.x;
-      const dy = p.y - point.y;
-      const hit = dx * dx + dy * dy <= radius * radius;
-      if (hit) {
-        if (run.length >= 2) result.push({ ...stroke, points: run });
-        run = [];
-      } else {
-        run.push(p);
-      }
-    }
-    if (run.length >= 2) result.push({ ...stroke, points: run });
-  }
-  return result;
 }
 
 interface DrawingCanvasProps {
@@ -351,35 +320,44 @@ export function DrawingCanvas({
               onResponderTerminationRequest: () => false,
             })}
       >
+        {/* Skia rather than react-native-svg, because an SVG surface does
+            not reliably paint itself: a resized one stays blank until
+            something else invalidates it, and remounting it on every size
+            change -- which is what `key` used to do in the lecture reader
+            -- turned out to leave a *fresh* surface blank too. Measured on
+            a Fold4: a page logging "37 strokes" showed none of them after a
+            zoom-out, and scrolling past pages with ink halved the frame
+            rate, 120fps to 60. Skia draws the same paths, from the same
+            strokePath string, into one canvas it repaints itself. */}
         {size.width > 0 && (
-          <Svg width={size.width} height={size.height}>
+          <Canvas style={{ width: size.width, height: size.height }}>
             {displayStrokes.map((stroke, index) => (
               <Path
                 key={index}
-                d={strokePath(stroke, size.width, size.height, xSpan)}
-                stroke={stroke.color}
+                path={strokePath(stroke, size.width, size.height, xSpan)}
+                color={stroke.color}
+                style="stroke"
                 strokeWidth={Math.max(1, stroke.width * unitWidth)}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
+                strokeCap="round"
+                strokeJoin="round"
               />
             ))}
             {drawingStroke && drawingStroke.length > 0 && (
               <Path
-                d={strokePath(
+                path={strokePath(
                   { color, width: strokeWidth, points: drawingStroke },
                   size.width,
                   size.height,
                   xSpan,
                 )}
-                stroke={color}
+                color={color}
+                style="stroke"
                 strokeWidth={Math.max(1, strokeWidth * unitWidth)}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                fill="none"
+                strokeCap="round"
+                strokeJoin="round"
               />
             )}
-          </Svg>
+          </Canvas>
         )}
       </View>
     </View>

@@ -276,3 +276,31 @@ test("a parent that owns the tools sets the pen size, and the canvas hides its o
   const [strokes] = onChange.mock.calls[0] as [Stroke[]];
   expect(strokes[0]!.width).toBeCloseTo(0.006 * 2.2);
 });
+
+test("every stroke is drawn as one stroked path, at the canvas's scale", () => {
+  // The renderer's contract, which nothing asserted while it was SVG --
+  // and an SVG surface that silently stopped painting is exactly the bug
+  // that moved this to Skia. A test cannot see pixels, but it can see that
+  // each stroke became one stroked path with the right geometry.
+  const strokes: Stroke[] = [
+    {
+      color: "#1D1F23",
+      width: 0.006,
+      points: [
+        { x: 0, y: 0 },
+        { x: 1, y: 1 },
+      ],
+    },
+  ];
+  render(<DrawingCanvas strokes={strokes} readOnly />);
+  fireEvent(screen.getByLabelText("Drawing canvas"), "layout", layoutEvent(400, 300));
+
+  const paths = screen.getAllByTestId("skia-path");
+  expect(paths).toHaveLength(1);
+  expect(paths[0]!.props.path).toBe("M0,0 L400,300");
+  expect(paths[0]!.props.color).toBe("#1D1F23");
+  expect(paths[0]!.props.style).toBe("stroke");
+  // A width stored as a fraction of one unit of x, drawn in points.
+  expect(paths[0]!.props.strokeWidth).toBeCloseTo(2.4, 5);
+  expect(paths[0]!.props.strokeCap).toBe("round");
+});

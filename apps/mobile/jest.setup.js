@@ -13,18 +13,53 @@ jest.mock("@react-native-async-storage/async-storage", () =>
   require("@react-native-async-storage/async-storage/jest/async-storage-mock"),
 );
 
-// react-native-pdf (and its native-code dependency react-native-blob-util)
-// have no Jest-compatible build -- requiring the real module throws
-// ("the native module is not available") the instant anything imports it.
-// Stub it with a plain View so pdf-lesson-view.tsx can be imported under
-// Jest; no test renders real PDF content through it, only the surrounding
-// toggle/mode-switching logic.
-jest.mock("react-native-pdf", () => {
+// Gestures: the package ships the mock its own test utilities expect, which
+// is what lets fireGestureHandler drive the lecture PDF's pinch under Jest.
+require("react-native-gesture-handler/jestSetup");
+
+// expo-image's native view has no Jest build. A plain View keeps the page
+// images renderable and, unlike the real one, lets a test say "this image
+// loaded, and it is this many pixels across" by firing `load` itself.
+jest.mock("expo-image", () => {
   const React = require("react");
   const { View } = require("react-native");
-  const MockPdf = React.forwardRef((props, ref) =>
-    React.createElement(View, { ...props, ref, testID: "mock-pdf" }),
-  );
-  MockPdf.displayName = "Pdf";
-  return { __esModule: true, default: MockPdf };
+  const Image = React.forwardRef((props, ref) => React.createElement(View, { ...props, ref }));
+  Image.displayName = "Image";
+  return { __esModule: true, Image };
+});
+
+// Skia draws the ink. Its native module has no Jest build and the package
+// ships no mock of its own, so the drawing elements become plain Views that
+// keep their props -- which is more useful than the real thing here: a test
+// can read back the exact path, colour and width a stroke was drawn with,
+// where a real canvas would only give pixels.
+jest.mock("@shopify/react-native-skia", () => {
+  const React = require("react");
+  const { View } = require("react-native");
+  // A default testID per element -- overridden by a real one, since the
+  // component's own props come last -- so a test can ask for "the paths"
+  // without reaching into the element tree.
+  const element = (name) => {
+    const Component = (props) =>
+      React.createElement(View, { testID: `skia-${name.toLowerCase()}`, ...props });
+    Component.displayName = name;
+    return Component;
+  };
+  return {
+    __esModule: true,
+    Canvas: element("Canvas"),
+    Group: element("Group"),
+    Path: element("Path"),
+    Rect: element("Rect"),
+    RoundedRect: element("RoundedRect"),
+    Image: element("SkiaImage"),
+    Skia: {
+      Path: { MakeFromSVGString: (svg) => ({ svg }) },
+      Data: { fromBytes: (bytes) => ({ bytes }) },
+      // An A4 page's worth of pixels, so the reader's aspect maths runs.
+      Image: {
+        MakeImageFromEncoded: (data) => ({ data, width: () => 1000, height: () => 1414 }),
+      },
+    },
+  };
 });

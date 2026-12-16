@@ -26,8 +26,8 @@ import {
   type PenSize,
 } from "@lp/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { router, useLocalSearchParams } from "expo-router";
-import { createContext, useContext, useRef, useState } from "react";
+import { router, Stack, useLocalSearchParams } from "expo-router";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -54,6 +54,7 @@ import {
 } from "@/lib/notebook-entry-editor";
 import { Overlay } from "@/lib/overlay";
 import { PdfLessonView } from "@/lib/pdf-lesson-view";
+import { PdfReader, type PdfReaderHandle } from "@/lib/pdf-reader";
 import { QuestionBankList, type SeeInLesson } from "@/lib/question-bank-list";
 import { supabase } from "@/lib/supabase";
 import { useTabSwipe } from "@/lib/use-tab-swipe";
@@ -70,6 +71,7 @@ import {
   NoteIcon,
   PenIcon,
   SparkleIcon,
+  UndoIcon,
 } from "@/lib/ui/icons";
 import { NotchTabs } from "@/lib/ui/notch-tabs";
 import { Dot, SegmentedSwitch } from "@/lib/ui/primitives";
@@ -294,6 +296,33 @@ function AnnotatedParagraph({
 }
 
 /** `label`s are catalogue keys; translate them where they're shown. */
+/**
+ * Which lecture reader to use: the canvas one, or the scrolling one it
+ * replaces.
+ *
+ * A constant rather than a setting. There are no releases yet, Fast Refresh
+ * flips this in a second, and the losing reader gets deleted rather than
+ * kept switchable -- see docs/architecture/mobile-pdf-canvas.md.
+ *
+ * On: it reads, zooms, draws, erases and marks words, which is everything
+ * the scrolling reader does. That one stays a constant away until this has
+ * been through a few lessons on a device, and then it goes.
+ */
+const CANVAS_READER = true;
+
+/** However little room is left, the canvas reader gets at least this. */
+const MIN_READER_HEIGHT = 320;
+
+/**
+ * The room the bottom tab bar needs. It is a notch floating over the
+ * content (`NotchTabBar`), so nothing else may use this space: the
+ * scrolling layout keeps it clear with padding, and the canvas reader --
+ * which is given a height rather than growing -- has to stop short of it by
+ * the same amount, or the foot of every page sits behind the bar and the
+ * taps meant for it reach the bar instead.
+ */
+const TAB_BAR_SPACE = 140;
+
 const VIEW_MODES = [
   { value: "text", label: "lesson.text" },
   { value: "pdf", label: "lesson.pdf" },
@@ -336,7 +365,8 @@ type ActiveTool =
   | { type: "pen"; color: string; size: PenSize }
   | { type: "eraser" }
   // Anchors the next word range to a note, like the web's note tool. Text
-  // view only -- react-native-pdf exposes no text runs to anchor to.
+  // view only: a PDF page is an image plus the server's word boxes, which
+  // are enough to highlight but not to anchor a note to a run of text.
   | { type: "note" }
   | null;
 
@@ -363,6 +393,9 @@ function ToolNotch({
   onExplain,
   textScaleAvailable,
   onTextScale,
+  undoAvailable,
+  canUndo,
+  onUndo,
 }: {
   activeTool: ActiveTool;
   onToolChange: (tool: ActiveTool) => void;
@@ -380,6 +413,11 @@ function ToolNotch({
    * offered and inert -- design.md §6 scopes it to those two. */
   textScaleAvailable: boolean;
   onTextScale: () => void;
+  /** Undo belongs to the lecture reader, which is the PDF view -- the text
+   * view's own annotations have no undo on mobile yet. */
+  undoAvailable: boolean;
+  canUndo: boolean;
+  onUndo: () => void;
 }) {
   const { t } = useI18n();
   const styles = useStyles();
@@ -541,6 +579,23 @@ function ToolNotch({
                 color={activeTool?.type === "eraser" ? colors.background : colors.foreground}
               />
             </Pressable>
+            {/* After the eraser, as on the web's notch. Disabled rather
+                than hidden when there is nothing to step back from: a
+                control that comes and goes is harder to find again than one
+                that greys out. */}
+            {undoAvailable && (
+              <Pressable
+                onPress={onUndo}
+                disabled={!canUndo}
+                accessibilityRole="button"
+                accessibilityLabel={t("lesson.tools.undo")}
+                accessibilityState={{ disabled: !canUndo }}
+                style={[styles.tool, !canUndo && styles.toolDisabled]}
+                hitSlop={4}
+              >
+                <UndoIcon color={canUndo ? colors.foreground : colors.mutedForeground} />
+              </Pressable>
+            )}
           </>
         )}
         {textScaleAvailable && (
@@ -1840,6 +1895,8 @@ export default function LectureScreen() {
   // A mark being dragged (MarkableParagraph, or a PDF page): the lesson
   // stops scrolling under the finger until it lifts.
   const [marking, setMarking] = useState(false);
+  // A pinch zooming a PDF page: the lesson must not scroll under it.
+  const [zooming, setZooming] = useState(false);
   function setActiveTool(tool: ActiveTool) {
     setActiveToolState(tool);
     setMarking(false);
@@ -1865,13 +1922,44 @@ export default function LectureScreen() {
     returnY: number;
   } | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const scrollY = useRef(0);
+  // Where the canvas reader starts, in the content. It owns its own
+  // scrolling, so it is given the rest of the screen below the title rather
+  // than growing with the document -- and while it is up, the lesson's own
+  // scroll stands down, since everything on screen fits.
+  const [readerTop, setReaderTop] = useState<number | null>(null);
+  // Undo lives in the tool notch, which is outside the reader, so the
+  // reader reports whether it has anything to step back from and is asked
+  // to do it through a handle -- the same shape as the web's.
+  const readerRef = useRef<PdfReaderHandle>(null);
+  const [readerCanUndo, setReaderCanUndo] = useState(false);
   const pendingSourceBlock = useRef<number | null>(null);
   const { height: windowHeight } = useWindowDimensions();
   const [titleHidden, setTitleHidden] = useState(false);
   // Where the lesson is scrolled to, for the PDF view's lazy pages: kept
   // coarse, so a scroll re-renders the screen every few hundred pixels.
   const [pdfScrollTop, setPdfScrollTop] = useState(0);
+  // Memoised, not inline: expo-router's `Screen` calls `navigation.setOptions`
+  // from a layout effect keyed on this object (expo-router/build/views/
+  // Screen.js), and this screen re-renders on every scroll report -- a fresh
+  // object each time means setOptions on every one of them, which React
+  // Navigation is documented to loop on in some cases.
+  const screenOptions = useMemo(() => ({ gestureEnabled: activeTool === null }), [activeTool]);
+
+  // Set when a zoom has asked the lesson to scroll somewhere, cleared by the
+  // scroll event that answers it. See the scroll handler.
+  const settlingAfterZoom = useRef(false);
+  // Where a zoom wants the lesson, held until the pages have actually grown.
+  // A scroll issued before that is clamped against the content as it still
+  // is, which lands the reader short -- on another page, at the zoom ratios
+  // involved.
+  const pendingZoomScrollTop = useRef<number | null>(null);
+  // The live scroll offset, every event, no re-render. `pdfScrollTop` is
+  // throttled to 200pt because it decides which pages are mounted and that
+  // tolerates being stale; a pinch does not -- 200pt is most of a page, and
+  // the zoom lands that far from where the fingers were. Leaving a question
+  // to read its source does not either: it has to come back to the pixel.
+  const scrollTopExact = useRef(0);
+  const readViewportTop = useCallback(() => scrollTopExact.current, []);
 
   const { data, isPending, isError, error } = useQuery({
     queryKey: ["documents", id],
@@ -1884,6 +1972,14 @@ export default function LectureScreen() {
   // "Failed to load the lecture PDF." The admin who uploaded it sees the
   // real reason on the library screen instead, where the upload happens.
   const readyLecturePdf = data?.lecture_pdf?.status === "ready" ? data.lecture_pdf : null;
+  const canvasReader =
+    CANVAS_READER && activeTab === "lesson" && lessonViewMode === "pdf" && readyLecturePdf !== null;
+  // Derived rather than reset: the stack lives in the reader, so "there is
+  // something to undo" cannot outlive the reader that holds it, and there
+  // is no stale `true` to remember to clear on the way out.
+  const canUndo = canvasReader && readerCanUndo;
+  const readerHeight =
+    readerTop === null ? 0 : Math.max(MIN_READER_HEIGHT, windowHeight - readerTop - TAB_BAR_SPACE);
 
   const { data: annotations = [] } = useQuery({
     queryKey: ["annotations", id],
@@ -2038,13 +2134,13 @@ export default function LectureScreen() {
     const first = blocks.findIndex(
       (block) => block.type === "paragraph" && quotes.some((q) => findQuote(block.text ?? "", q)),
     );
-    // react-native-pdf exposes no text, so the passage is shown in the text
-    // view only.
+    // A PDF page carries no text runs to search, so the passage is shown
+    // in the text view only.
     if (first < 0) {
       Alert.alert(t("lesson.seeInLesson"), t("lesson.passageGoneText"));
       return;
     }
-    setSeeInLesson({ questionId, quotes, returnY: scrollY.current });
+    setSeeInLesson({ questionId, quotes, returnY: scrollTopExact.current });
     pendingSourceBlock.current = first;
     setActiveTool(null);
     setLessonViewMode("text");
@@ -2089,8 +2185,21 @@ export default function LectureScreen() {
 
   return (
     <TextScaleContext.Provider value={textScale}>
+      {/* iOS's swipe-from-the-left-edge-to-go-back stands down while a tool
+          is in hand. The ink canvas covers the page's left writing margin,
+          which is exactly where that gesture lives, and a native recogniser
+          wins against a JS responder every time: a stroke started there was
+          cancelled mid-draw and thrown away, so drawing only worked if the
+          first movement was vertical. Put the tool down and the swipe is
+          back. */}
+      <Stack.Screen options={screenOptions} />
       <View style={styles.screenRoot} {...swipeHandlers}>
         <ScrollView
+          // Without this the three places that call `scrollRef.current
+          // ?.scrollTo` -- a zoom keeping its place, the way back from "see
+          // in lesson", and jumping to a quoted passage -- all silently did
+          // nothing, because the optional call swallowed a null ref.
+          ref={scrollRef}
           testID="lesson-scroll"
           style={styles.container}
           contentContainerStyle={[
@@ -2100,18 +2209,41 @@ export default function LectureScreen() {
           scrollEventThrottle={32}
           // With the pen or eraser up on a PDF page, a drag draws or erases;
           // put the tool down to scroll.
-          // A mark being dragged locks it too, until the finger lifts.
+          // A mark being dragged locks it too, until the finger lifts, and
+          // so does a pinch zooming a page.
           scrollEnabled={
+            !canvasReader &&
             !marking &&
+            !zooming &&
             !(
               activeTab === "lesson" &&
               lessonViewMode === "pdf" &&
               (activeTool?.type === "pen" || activeTool?.type === "eraser")
             )
           }
+          onContentSizeChange={() => {
+            // The pages have been laid out at the new zoom, so the offset a
+            // zoom asked for is now reachable.
+            const y = pendingZoomScrollTop.current;
+            if (y === null) return;
+            pendingZoomScrollTop.current = null;
+            settlingAfterZoom.current = true;
+            scrollRef.current?.scrollTo({ y, animated: false });
+          }}
           onScroll={(event) => {
             const y = event.nativeEvent.contentOffset.y;
-            if (lessonViewMode === "pdf" && Math.abs(y - pdfScrollTop) > 200) setPdfScrollTop(y);
+            scrollTopExact.current = y;
+            // Normally only worth re-reading once it has moved half a page;
+            // but right after a zoom, take whatever the scroll view actually
+            // settled on. The offset a zoom asks for can be clamped -- the
+            // content has not grown yet, or the target is past the end --
+            // and this is what decides which pages the reader mounts, so a
+            // stale one leaves blank pages on screen.
+            const settling = settlingAfterZoom.current;
+            if (lessonViewMode === "pdf" && (settling || Math.abs(y - pdfScrollTop) > 200)) {
+              settlingAfterZoom.current = false;
+              setPdfScrollTop(y);
+            }
             if (titleBottom === null) return;
             // 64 = the top notch's height: the h1 is "away" once it's under it.
             const hidden = event.nativeEvent.contentOffset.y > titleBottom - 64;
@@ -2178,20 +2310,52 @@ export default function LectureScreen() {
           )}
           {activeTab === "flashcards" && <FlashcardsTab documentId={id} />}
 
-          {activeTab === "lesson" && lessonViewMode === "pdf" && readyLecturePdf && (
-            <PdfLessonView
-              documentId={id}
-              storagePath={readyLecturePdf.storage_path}
-              pageCount={readyLecturePdf.page_count}
-              // The note tool never reaches here: it is disabled outside the
-              // text view, and switching views puts it down.
-              tool={activeTool?.type === "note" ? null : activeTool}
-              viewportTop={pdfScrollTop}
-              viewportHeight={windowHeight}
-              onMarkingChange={setMarking}
-              onSaveError={saveFailed}
-            />
+          {canvasReader && readyLecturePdf && (
+            <View
+              testID="pdf-reader-box"
+              onLayout={(event) => setReaderTop(event.nativeEvent.layout.y)}
+            >
+              <PdfReader
+                ref={readerRef}
+                onUndoChange={setReaderCanUndo}
+                documentId={id}
+                pageCount={readyLecturePdf.page_count}
+                height={readerHeight}
+                // The note tool never reaches a page: it is for the text
+                // view, and switching views puts it down.
+                tool={activeTool?.type === "note" ? null : activeTool}
+                onSaveError={saveFailed}
+              />
+            </View>
           )}
+
+          {!canvasReader &&
+            activeTab === "lesson" &&
+            lessonViewMode === "pdf" &&
+            readyLecturePdf && (
+              <PdfLessonView
+                documentId={id}
+                pageCount={readyLecturePdf.page_count}
+                // The note tool never reaches here: it is disabled outside the
+                // text view, and switching views puts it down.
+                tool={activeTool?.type === "note" ? null : activeTool}
+                viewportTop={pdfScrollTop}
+                onMarkingChange={setMarking}
+                onZoomingChange={setZooming}
+                // A zoom keeps whatever was under the pinch under the pinch,
+                // which is also what keeps the page being read -- and so the
+                // mounted pages -- from moving.
+                readViewportTop={readViewportTop}
+                onZoomCommit={(y) => {
+                  // Optimistic, so the mounted window follows at once; the
+                  // actual scroll waits for onContentSizeChange above, and the
+                  // scroll event that answers it corrects this.
+                  setPdfScrollTop(y);
+                  pendingZoomScrollTop.current = y;
+                }}
+                onSaveError={saveFailed}
+              />
+            )}
 
           {activeTab === "lesson" && lessonViewMode === "text" && (
             <>
@@ -2253,7 +2417,7 @@ export default function LectureScreen() {
                 })}
             </>
           )}
-          {activeTab === "lesson" && <LessonPlanFooter documentId={id} />}
+          {activeTab === "lesson" && !canvasReader && <LessonPlanFooter documentId={id} />}
         </ScrollView>
 
         <View style={styles.topNotch} pointerEvents="box-none">
@@ -2322,6 +2486,9 @@ export default function LectureScreen() {
               (current) => TEXT_SCALES[(TEXT_SCALES.indexOf(current) + 1) % TEXT_SCALES.length]!,
             )
           }
+          undoAvailable={canvasReader}
+          canUndo={canUndo}
+          onUndo={() => readerRef.current?.undo()}
         />
 
         <Pressable
@@ -2832,7 +2999,7 @@ const useStyles = makeStyles((colors) => ({
     // (design.md §13: 50px side padding on a phone).
     paddingTop: 64,
     paddingHorizontal: 50,
-    paddingBottom: 140,
+    paddingBottom: TAB_BAR_SPACE,
     gap: spacing.md,
   },
   contentWithReviewBar: {

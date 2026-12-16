@@ -10,7 +10,8 @@
     "backgroundColor": "#F7F6F2",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.mihneaghira.mobile"
+      "bundleIdentifier": "com.mihneaghira.mobile",
+      "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
@@ -41,11 +42,30 @@
       "expo-secure-store",
       "expo-status-bar",
       "expo-web-browser",
-      ["expo-navigation-bar", { "hidden": true }]
+      [
+        "expo-navigation-bar",
+        {
+          "hidden": true
+        }
+      ],
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "expo-navigation-bar": {
+        "hidden": true
+      },
+      "eas": {
+        "projectId": "e93f25ce-918d-4898-baa0-bfe957311fdf"
+      }
     }
   }
 }

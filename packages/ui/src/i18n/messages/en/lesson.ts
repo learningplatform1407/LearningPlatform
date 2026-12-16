@@ -214,6 +214,5 @@ export const lesson = {
     noTextTitle: "Highlight",
     noTextScan: "This page has no text to highlight — it may be a scan.",
     markWords: "Mark words on page {number}",
-    webOnly: "The lecture PDF opens in the mobile app.",
   },
 };

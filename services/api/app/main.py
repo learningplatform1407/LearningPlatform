@@ -22,6 +22,7 @@ from app.documents.router import router as documents_router
 from app.feed.router import router as feed_router
 from app.flashcards.router import document_router as flashcards_document_router
 from app.flashcards.router import router as flashcards_router
+from app.ink.router import image_router as page_image_router
 from app.ink.router import router as ink_router
 from app.ink.router import words_router as page_words_router
 from app.learning_plans.router import router as learning_plans_router
@@ -58,6 +59,7 @@ app.include_router(documents_router)
 app.include_router(annotations_router)
 app.include_router(ink_router)
 app.include_router(page_words_router)
+app.include_router(page_image_router)
 app.include_router(notebook_router)
 app.include_router(cloze_router)
 app.include_router(flashcards_document_router)

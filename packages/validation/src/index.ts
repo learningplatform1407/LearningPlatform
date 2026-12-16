@@ -309,8 +309,9 @@ export const subChapterSummarySchema = z.object({
 export const lecturePdfStatusSchema = z.enum(["processing", "ready", "failed"]);
 
 /** `storage_path` is what the client resolves to a signed URL and hands to
- * pdf.js (web) or react-native-pdf (mobile) -- the backend never
- * text-extracts or rasterizes this artifact. */
+ * pdf.js on web -- the backend never text-extracts this artifact, and
+ * rasterizes it only on demand, a page at a time, for mobile to draw
+ * (GET /v1/documents/{id}/pages/{n}/image). */
 export const lecturePdfResponseSchema = z.object({
   status: lecturePdfStatusSchema,
   error_message: z.string().nullable(),
