@@ -1,9 +1,10 @@
 import type { PageImageWidth } from "@lp/api-client";
-import type { LessonPageInk, PageHighlight, PageWord, StrokePoint } from "@lp/contracts";
+import type { LessonPageInk, PageHighlight, PageWord, Stroke, StrokePoint } from "@lp/contracts";
 import { clearHighlightRects, highlightIndex, pageColors, PEN_SIZE_SCALE } from "@lp/ui";
 import { Canvas, Group, Image as SkiaImage, Path, RoundedRect } from "@shopify/react-native-skia";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -48,6 +49,7 @@ import { usePageImages } from "@/lib/pdf-page-images";
 import {
   clampTransform,
   documentLayout,
+  type DocumentLayout,
   offsetBounds,
   pageTop,
   pointOnPage,
@@ -112,6 +114,37 @@ const AUTH_HEADER_STALE_MS = 5 * 60 * 1000;
  * flicker, so it is set to overshoot.
  */
 const LIVE_HANDOVER_MS = 150;
+
+/**
+ * One stored stroke, as a path -- memoised on the stroke's identity.
+ *
+ * `inkPathData` walks every point in a stroke to build its path string, and
+ * this used to be inline in the page loop, so every render rebuilt every path
+ * on every visible page. That is most of what made erasing slow: one point
+ * rubbed out re-rendered the reader, and the reader rebuilt the lot.
+ *
+ * The memo only pays off because `eraseStrokesAtPoint` hands untouched strokes
+ * back as themselves -- the two changes are one change, and separating them
+ * puts the cost straight back.
+ */
+const InkStroke = memo(function InkStroke({
+  stroke,
+  layout,
+}: {
+  stroke: Stroke;
+  layout: DocumentLayout;
+}) {
+  return (
+    <Path
+      path={inkPathData(stroke, layout)}
+      color={stroke.color}
+      style="stroke"
+      strokeWidth={inkStrokeWidth(stroke.width, layout)}
+      strokeCap="round"
+      strokeJoin="round"
+    />
+  );
+});
 
 /** What the canvas has to be told about, and only when it changes. */
 interface ReaderView {
@@ -583,14 +616,18 @@ export function PdfReader({
       if (!ink) return;
       const strokes = eraseStrokesAtPoint(ink.strokes, { x, y }, ERASER_RADIUS);
       // The eraser takes marks with it, as it always has.
-      const highlights = ink.highlights.filter((one) => !hitsHighlight(one, { x, y }));
+      const kept = ink.highlights.filter((one) => !hitsHighlight(one, { x, y }));
+      // The same array back when nothing was rubbed out of it, for the reason
+      // the strokes come back the same: a fresh array redraws marks that did
+      // not change.
+      const highlights = kept.length === ink.highlights.length ? ink.highlights : kept;
       // Identity, not arithmetic: `eraseStrokesAtPoint` hands back the array it
       // was given when it rubbed nothing out. This used to total up every point
       // on the page twice over to answer the same question, once per touch
       // event, on top of the pass the eraser itself had just made -- three
       // walks of the whole page per event, for an event that usually changes
       // nothing at all.
-      if (strokes === ink.strokes && highlights.length === ink.highlights.length) {
+      if (strokes === ink.strokes && highlights === ink.highlights) {
         return;
       }
       erased.set(true);
@@ -944,15 +981,7 @@ export function PdfReader({
                         />
                       ))}
                     {page_?.strokes.map((stroke, index_) => (
-                      <Path
-                        key={index_}
-                        path={inkPathData(stroke, layout)}
-                        color={stroke.color}
-                        style="stroke"
-                        strokeWidth={inkStrokeWidth(stroke.width, layout)}
-                        strokeCap="round"
-                        strokeJoin="round"
-                      />
+                      <InkStroke key={index_} stroke={stroke} layout={layout} />
                     ))}
                   </Group>
                 );

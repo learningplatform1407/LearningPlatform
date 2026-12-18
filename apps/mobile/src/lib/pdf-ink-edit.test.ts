@@ -25,6 +25,43 @@ describe("eraseStrokesAtPoint", () => {
     expect(eraseStrokesAtPoint(strokes, { x: 0.9, y: 0.9 }, ERASER_RADIUS)).toEqual(strokes);
   });
 
+  // Both of these are about identity rather than contents, and both are what
+  // makes erasing affordable: the canvas memoises a stroke's path on the
+  // stroke itself, so handing back a copy costs as much as a change. `toBe`,
+  // deliberately, where every other test here uses `toEqual`.
+  test("a touch away from everything hands back the very same array", () => {
+    const strokes = [
+      line([
+        [0.1, 0.1],
+        [0.2, 0.2],
+      ]),
+    ];
+    expect(eraseStrokesAtPoint(strokes, { x: 0.9, y: 0.9 }, ERASER_RADIUS)).toBe(strokes);
+  });
+
+  test("strokes the eraser did not reach come back as themselves", () => {
+    const hit = line([
+      [0.5, 0.5],
+      [0.52, 0.5],
+    ]);
+    const elsewhere = line([
+      [0.1, 0.1],
+      [0.2, 0.2],
+    ]);
+    const far = line([
+      [0.8, 0.8],
+      [0.9, 0.9],
+    ]);
+
+    const left = eraseStrokesAtPoint([hit, elsewhere, far], { x: 0.5, y: 0.5 }, ERASER_RADIUS);
+
+    // The one under the eraser is gone, and the other two are not merely equal
+    // to what went in -- they are the same objects, so nothing redraws them.
+    expect(left).toHaveLength(2);
+    expect(left[0]).toBe(elsewhere);
+    expect(left[1]).toBe(far);
+  });
+
   test("erasing the middle of a stroke leaves two, not one that jumps the gap", () => {
     const strokes = [
       line([
