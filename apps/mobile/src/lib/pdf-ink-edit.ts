@@ -15,7 +15,10 @@ import type { PenSize } from "@lp/ui";
 export type PdfTool =
   | { type: "highlight"; color: string }
   | { type: "pen"; color: string; size: PenSize }
-  | { type: "eraser" }
+  // The eraser is sized the way the pen is, by the same three names: the
+  // radius below is what `medium` means, so nothing moves for anyone who
+  // never touches the control.
+  | { type: "eraser"; size: PenSize }
   | null;
 
 /**
@@ -48,19 +51,32 @@ export function eraseStrokesAtPoint(
   // number of points exactly as it was.
   let erased = false;
   for (const stroke of strokes) {
+    let touched = false;
     let run: StrokePoint[] = [];
     for (const p of stroke.points) {
       const dx = p.x - point.x;
       const dy = p.y - point.y;
       const hit = dx * dx + dy * dy <= radius * radius;
       if (hit) {
-        erased = true;
+        touched = true;
         if (run.length >= 2) result.push({ ...stroke, points: run });
         run = [];
       } else {
         run.push(p);
       }
     }
+    // A stroke the eraser never reached goes back as *itself*, not as a copy
+    // of itself carrying a copy of its points. The canvas draws each stroke
+    // through a component memoised on the stroke's identity, so handing back
+    // copies -- which is what this did for every stroke on the page the moment
+    // one point was rubbed out anywhere on it -- had the canvas rebuild every
+    // path on every visible page, each one a walk of every point in it. That
+    // was the cost of erasing.
+    if (!touched) {
+      if (stroke.points.length >= 2) result.push(stroke);
+      continue;
+    }
+    erased = true;
     if (run.length >= 2) result.push({ ...stroke, points: run });
   }
   return erased ? result : strokes;

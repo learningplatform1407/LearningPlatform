@@ -2074,6 +2074,35 @@ test("the contents show the whole chapter: its title, each sub-chapter, and ever
   await waitFor(() => expect(screen.queryByText("Chapter One")).toBeNull());
 });
 
+test("the eraser is sized the way the pen is", async () => {
+  mockGetDocument.mockResolvedValue({
+    ...readyDocumentWithParagraph("Hello world"),
+    lecture_pdf: {
+      status: "ready",
+      error_message: null,
+      storage_path: "lectures/book.pdf",
+      page_count: 12,
+    },
+  });
+
+  renderScreen();
+  await screen.findByText("Hello world");
+  fireEvent.press(screen.getByText("PDF"));
+  await screen.findByTestId("pdf-reader");
+
+  // Nothing while it is put down -- the sizes belong to the tool in hand, and
+  // that is also what keeps the notch from carrying six of them at once.
+  expect(screen.queryByLabelText("Eraser size — medium")).toBeNull();
+
+  fireEvent.press(screen.getByLabelText("Eraser"));
+  expect(await screen.findByLabelText("Eraser size — medium")).toBeTruthy();
+  // The pen's are not offered beside them.
+  expect(screen.queryByLabelText("Pen size — medium")).toBeNull();
+
+  fireEvent.press(screen.getByLabelText("Eraser size — thick"));
+  expect(await screen.findByLabelText("Eraser size — thick")).toBeTruthy();
+});
+
 test("the tool notch stays reachable with the pen in hand", async () => {
   // Fourteen buttons at 34pt apiece ran past the bottom of the screen, and
   // the bottom tab bar sits over that -- so the last of them (the rule and

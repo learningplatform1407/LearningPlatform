@@ -366,7 +366,7 @@ function useScaledBody() {
 type ActiveTool =
   | { type: "highlight"; color: string }
   | { type: "pen"; color: string; size: PenSize }
-  | { type: "eraser" }
+  | { type: "eraser"; size: PenSize }
   // Anchors the next word range to a note, like the web's note tool. Text
   // view only: a PDF page is an image plus the server's word boxes, which
   // are enough to highlight but not to anchor a note to a run of text.
@@ -389,6 +389,8 @@ function ToolNotch({
   onToolChange,
   penSize,
   onPenSize,
+  eraserSize,
+  onEraserSize,
   toolsEnabled,
   penAvailable,
   noteAvailable,
@@ -405,6 +407,9 @@ function ToolNotch({
   /** The nib the pen picks up with, remembered while it is put down. */
   penSize: PenSize;
   onPenSize: (size: PenSize) => void;
+  /** The same for the eraser, remembered the same way. */
+  eraserSize: PenSize;
+  onEraserSize: (size: PenSize) => void;
   toolsEnabled: boolean;
   penAvailable: boolean;
   /** Notes anchor to text, so this is the text view -- the pen's mirror. */
@@ -572,7 +577,9 @@ function ToolNotch({
               ))}
             <Pressable
               onPress={() =>
-                onToolChange(activeTool?.type === "eraser" ? null : { type: "eraser" })
+                onToolChange(
+                  activeTool?.type === "eraser" ? null : { type: "eraser", size: eraserSize },
+                )
               }
               accessibilityRole="button"
               accessibilityLabel={t("lesson.tools.eraser")}
@@ -583,6 +590,28 @@ function ToolNotch({
                 color={activeTool?.type === "eraser" ? colors.background : colors.foreground}
               />
             </Pressable>
+
+            {/* The eraser's sizes, only while it is in hand -- the pen's dots
+                and the pen's rule, a dot drawn at the size it picks. */}
+            {activeTool?.type === "eraser" &&
+              PEN_SIZES.map((nib) => (
+                <Pressable
+                  key={nib}
+                  onPress={() => onEraserSize(nib)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("notebook.eraserSize", { size: t(`penSizes.${nib}`) })}
+                  accessibilityState={{ selected: activeTool.size === nib }}
+                  style={[styles.tool, activeTool.size === nib && styles.toolSelected]}
+                  hitSlop={2}
+                >
+                  <View
+                    style={[
+                      styles.penSizeDot,
+                      { width: 4 * PEN_SIZE_SCALE[nib], height: 4 * PEN_SIZE_SCALE[nib] },
+                    ]}
+                  />
+                </Pressable>
+              ))}
             {/* After the eraser, as on the web's notch. Disabled rather
                 than hidden when there is nothing to step back from: a
                 control that comes and goes is harder to find again than one
@@ -1896,6 +1925,7 @@ export default function LectureScreen() {
   const [activeDrawer, setActiveDrawer] = useState<"toc" | "notes" | null>(null);
   const [activeTool, setActiveToolState] = useState<ActiveTool>(null);
   const [penSize, setPenSize] = useState<PenSize>("medium");
+  const [eraserSize, setEraserSize] = useState<PenSize>("medium");
   // A mark being dragged (MarkableParagraph, or a PDF page): the lesson
   // stops scrolling under the finger until it lifts.
   const [marking, setMarking] = useState(false);
@@ -2527,6 +2557,13 @@ export default function LectureScreen() {
             // Not setActiveTool: changing nib keeps a highlight anchor.
             setActiveToolState((current) =>
               current?.type === "pen" ? { ...current, size } : current,
+            );
+          }}
+          eraserSize={eraserSize}
+          onEraserSize={(size) => {
+            setEraserSize(size);
+            setActiveToolState((current) =>
+              current?.type === "eraser" ? { ...current, size } : current,
             );
           }}
           toolsEnabled={lessonTools}

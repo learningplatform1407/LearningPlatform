@@ -614,7 +614,11 @@ function PdfPage({
   }
 
   function eraseAt(base: PageInk, point: StrokePoint): PageInk {
-    const radius = ERASER_POINTS / pointsWide;
+    // Scaled by the eraser's size, as the nib is by the pen's. `medium` is
+    // `ERASER_POINTS` exactly, so this is the reach it has always had unless
+    // somebody chooses otherwise.
+    const size = tool?.kind === "eraser" ? tool.size : "medium";
+    const radius = (ERASER_POINTS * PEN_SIZE_SCALE[size]) / pointsWide;
     return {
       strokes: base.strokes.filter((s) => !strokeHit(s, point.x, point.y, radius, aspect)),
       highlights: base.highlights.filter((h) => !highlightHit(h, point.x, point.y)),

@@ -89,12 +89,18 @@ export function wordAt(words: PageWord[], x: number, y: number): number | null {
   return best;
 }
 
-export function hitsHighlight(highlight: PageHighlight, { x, y }: StrokePoint): boolean {
+/**
+ * `radius` is how far the eraser reaches, defaulting to the size it has always
+ * been -- the canvas reader passes its own, the eraser being sized there now,
+ * while the superseded scrolling reader takes the default.
+ */
+export function hitsHighlight(
+  highlight: PageHighlight,
+  { x, y }: StrokePoint,
+  radius: number = ERASER_RADIUS,
+): boolean {
   return highlight.rects.some(
     ([x0, y0, x1, y1]) =>
-      x >= x0 - ERASER_RADIUS &&
-      x <= x1 + ERASER_RADIUS &&
-      y >= y0 - ERASER_RADIUS &&
-      y <= y1 + ERASER_RADIUS,
+      x >= x0 - radius && x <= x1 + radius && y >= y0 - radius && y <= y1 + radius,
   );
 }

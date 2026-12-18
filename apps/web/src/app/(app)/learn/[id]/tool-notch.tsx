@@ -40,6 +40,7 @@ export function ToolNotch({
   onToggleToc,
   onSwatch,
   onPenSize,
+  onEraserSize,
   onTool,
   onUndo,
   textScaleAvailable,
@@ -57,6 +58,7 @@ export function ToolNotch({
   onToggleToc: () => void;
   onSwatch: (color: SwatchIndex) => void;
   onPenSize: (size: PenSize) => void;
+  onEraserSize: (size: PenSize) => void;
   onTool: (kind: "pen" | "eraser" | "note" | "cloze") => void;
   onUndo: () => void;
   /** Whether this tab renders prose the scale applies to (Lesson, Review). */
@@ -205,6 +207,29 @@ export function ToolNotch({
         >
           <EraserIcon />
         </ToolButton>
+        {/* The eraser's sizes, on the pen's rule: only while it is in hand, a
+            dot per size drawn at that size. */}
+        {tool?.kind === "eraser" && (
+          <div
+            role="group"
+            aria-label={t("notebook.eraserSizes")}
+            className="flex flex-col gap-[3px]"
+          >
+            {PEN_SIZES.map((size) => (
+              <ToolButton
+                key={size}
+                label={t("notebook.eraserSize", { size: t(`penSizes.${size}`) })}
+                pressed={tool.size === size}
+                onClick={() => onEraserSize(size)}
+              >
+                <span
+                  className="block rounded-full bg-current"
+                  style={{ width: 4 * PEN_SIZE_SCALE[size], height: 4 * PEN_SIZE_SCALE[size] }}
+                />
+              </ToolButton>
+            ))}
+          </div>
+        )}
         <ToolButton
           label={t("lesson.tools.undo")}
           title={t("lesson.tools.undoTitle")}
