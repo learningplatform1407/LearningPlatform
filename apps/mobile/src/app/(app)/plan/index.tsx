@@ -34,6 +34,7 @@ import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles, useThemeColors } from "@/lib/theme-context";
 import { ConfirmDialog } from "@/lib/ui/confirm-dialog";
 import { Chip, LabelCaps, ScreenHeader, Tag } from "@/lib/ui/primitives";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 function useUpdatePlan(planId: string) {
   const queryClient = useQueryClient();
@@ -344,6 +345,7 @@ function History({ plans }: { plans: LearningPlanSummary[] }) {
 export default function PlanScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const planTitle = usePlanTitle();
   const active = useActivePlan();
   const history = useQuery({
@@ -406,7 +408,10 @@ export default function PlanScreen() {
 
   const past = (history.data ?? []).filter((summary) => summary.status !== "active");
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
+    >
       {body}
       <History plans={past} />
     </ScrollView>

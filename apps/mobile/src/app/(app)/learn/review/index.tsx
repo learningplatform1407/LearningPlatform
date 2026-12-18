@@ -14,6 +14,7 @@ import { makeStyles } from "@/lib/theme-context";
 import { ExpandableRow } from "@/lib/expandable-row";
 import { ScreenHeader, Tag } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 function DueBadge({ count }: { count: number }) {
   const { t } = useI18n();
@@ -91,6 +92,7 @@ function BookRow({ book }: { book: ReviewSummaryBook }) {
 export default function ReviewSummaryScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const { data, isPending, isError } = useQuery({
     queryKey: ["review-summary"],
     queryFn: () => getApiClient().getReviewSummary(),
@@ -119,7 +121,10 @@ export default function ReviewSummaryScreen() {
   const totalDue = data.books.reduce((sum, book) => sum + book.due_count, 0) + uncategorizedDue;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
+    >
       <ScreenHeader kicker={t("nav.learn")} title={t("study.review")} />
       <Text style={styles.hint}>{t("study.wordsDueToday", { count: totalDue })}</Text>
 

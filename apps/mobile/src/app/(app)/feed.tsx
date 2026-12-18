@@ -22,6 +22,7 @@ import { makeStyles, useThemeColors } from "@/lib/theme-context";
 import { ConfirmDialog } from "@/lib/ui/confirm-dialog";
 import { ScreenHeader } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 function imageUrl(imagePath: string): string {
   // A synchronous string concat against a public bucket -- no network call
@@ -579,6 +580,7 @@ function PostCard({ post }: { post: FeedPost }) {
 export default function FeedScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const me = useQuery({ queryKey: ["me"], queryFn: () => getApiClient().getMe() });
   const feed = useQuery({
     queryKey: ["feed"],
@@ -621,7 +623,7 @@ export default function FeedScreen() {
   return (
     <FlatList
       style={styles.list}
-      contentContainerStyle={styles.listContent}
+      contentContainerStyle={[styles.listContent, { paddingBottom: spacing.xl + tabBarSpace }]}
       // The composer lives in this list's header, and a VirtualizedList
       // defaults to keyboardShouldPersistTaps="never" -- which means the first
       // tap on Post (or Add a picture, or a category) while the keyboard is up

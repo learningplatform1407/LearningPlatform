@@ -9,6 +9,7 @@ import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { ScreenHeader, Tag } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 // Derived from the response type rather than exporting four more schemas
 // from @lp/validation — the tree only ever arrives as part of the whole.
@@ -112,6 +113,7 @@ function BookRow({ book }: { book: SummaryBook }) {
 export default function FlashcardsScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const { data, isPending, isError } = useQuery({
     // Under the "flashcards" namespace on purpose: the lesson runner
     // invalidates that whole prefix after a grade or an exclusion, and these
@@ -151,7 +153,10 @@ export default function FlashcardsScreen() {
   const totalNew = data.books.reduce((sum, book) => sum + book.new_count, 0) + uncategorizedNew;
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
+    >
       <ScreenHeader kicker={t("nav.learn")} title={t("study.flashcards")} />
       <Text style={styles.hint}>
         {t("study.cardsDueToday", { count: totalDue, new: totalNew })}

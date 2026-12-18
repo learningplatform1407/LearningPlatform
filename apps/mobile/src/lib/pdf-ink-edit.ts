@@ -40,6 +40,13 @@ export function eraseStrokesAtPoint(
   radius: number,
 ): Stroke[] {
   const result: Stroke[] = [];
+  // Whether anything was actually rubbed out. An eraser dragged across a page
+  // asks this question once per touch event and the answer is usually "no" --
+  // so when it is no, the same array comes back, and the caller can see that
+  // for nothing instead of walking every point on the page to compare.
+  // Counting was never a shortcut either way: splitting a stroke can leave the
+  // number of points exactly as it was.
+  let erased = false;
   for (const stroke of strokes) {
     let run: StrokePoint[] = [];
     for (const p of stroke.points) {
@@ -47,6 +54,7 @@ export function eraseStrokesAtPoint(
       const dy = p.y - point.y;
       const hit = dx * dx + dy * dy <= radius * radius;
       if (hit) {
+        erased = true;
         if (run.length >= 2) result.push({ ...stroke, points: run });
         run = [];
       } else {
@@ -55,7 +63,7 @@ export function eraseStrokesAtPoint(
     }
     if (run.length >= 2) result.push({ ...stroke, points: run });
   }
-  return result;
+  return erased ? result : strokes;
 }
 
 /** One step back: a page, and the ink it had before a change. */

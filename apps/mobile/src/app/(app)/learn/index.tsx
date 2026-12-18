@@ -12,6 +12,7 @@ import { useDailyQuestionContext } from "@/lib/daily-question-overlay";
 import { fontSizes, fontWeights, shadows, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { ScreenHeader } from "@/lib/ui/primitives";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 /** The hub's own content: recent lessons and the nav grid.
  *
@@ -26,6 +27,7 @@ function LearnContent({
   onOpenToday: () => void;
 }) {
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const { t } = useI18n();
   const {
     data: recentLessons,
@@ -56,7 +58,10 @@ function LearnContent({
   const recentlyOpened = rest.slice(0, RECENT_LESSONS_SHOWN);
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
+    >
       {/* No kicker: every other screen's kicker names its parent section, and
           this hub is the root of that nesting. "Your course" was a
           placeholder -- there is no course entity, only Library -> Chapter ->

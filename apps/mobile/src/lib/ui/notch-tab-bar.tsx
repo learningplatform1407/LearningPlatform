@@ -16,7 +16,10 @@ export const HIDDEN_TAB_ROUTES = new Set(["index", "settings", "question-bank"])
  * there: the Question Bank is opened from Learn, Settings from Profile. */
 const PARENT_TAB: Record<string, string> = { "question-bank": "learn", settings: "profile" };
 
-const ICONS: Record<string, typeof BookIcon> = {
+/** A section's icon, by route name. Shared with the tablet drawer, which
+ * shows the same five sections and collapses to these alone -- one map, so
+ * the two navigations cannot come to disagree about what Learn looks like. */
+export const NAV_ICONS: Record<string, typeof BookIcon> = {
   learn: BookIcon,
   exams: ExamIcon,
   assistant: SparkleIcon,
@@ -83,7 +86,7 @@ export function NotchTabBar({
           const label = typeof options.title === "string" ? options.title : route.name;
           // A count asking for attention (challenges waiting for you).
           const badge = typeof options.tabBarBadge === "number" ? options.tabBarBadge : 0;
-          const Icon = ICONS[route.name];
+          const Icon = NAV_ICONS[route.name];
           const color = focused ? colors.foreground : colors.mutedForeground;
           return (
             <Pressable

@@ -25,6 +25,9 @@ import { BellIcon, CloseIcon } from "@/lib/ui/icons";
 // rule as web.
 const LESSON_ROUTE = /^\/learn\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// As wide as a bubble ever gets, the web half's 380px.
+const BUBBLE_MAX_WIDTH = 380;
+
 function actorName(t: Translator["t"], item: AppNotification): string {
   return item.actor?.display_name || t("notifications.someone");
 }
@@ -94,7 +97,7 @@ export function NotificationBell() {
   // The context rather than `useSafeAreaInsets()`, which throws when no
   // provider is mounted (see lib/overlay.tsx).
   const insets = useContext(SafeAreaInsetsContext);
-  const { height } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
   const reading = LESSON_ROUTE.test(usePathname());
   const daily = useDailyQuestionContext();
   const { data: items = [] } = useNotifications();
@@ -131,8 +134,23 @@ export function NotificationBell() {
     if (href) router.push(href as never);
   }
 
-  const showing = (opened ?? popUp) && items.length > 0;
+  // Notifications open on their own as the setting allows; "all caught up"
+  // only ever appears because the bell was pressed for it, which is why the
+  // empty case asks for `opened` rather than falling back to `popUp`. The
+  // bell was pressable with nothing to show before this and simply did
+  // nothing, there being no empty state to show -- though its words had been
+  // written and translated, and were sitting unused.
+  const showing = items.length > 0 ? (opened ?? popUp) : opened === true;
   const top = (insets?.top ?? 0) + spacing.sm;
+  // Worked out rather than written as a percentage -- the web half computes
+  // this too (`w-[min(380px,calc(100vw-48px))]`), and for the same reason.
+  // `corner` aligns its children to its end, so the stack it holds is sized
+  // by its content; a bubble asking for "100%" of that was asking for a share
+  // of a width that was waiting on the answer. Yoga resolved it to `auto`,
+  // the row shrank to its longest word, and each notification arrived as a
+  // column of one-word lines. `corner` is inset by spacing.md on each side,
+  // so that is the room a bubble has.
+  const bubbleWidth = Math.min(BUBBLE_MAX_WIDTH, width - spacing.md * 2);
   return (
     <View style={[styles.corner, { top }]} pointerEvents="box-none">
       <Pressable
@@ -157,7 +175,7 @@ export function NotificationBell() {
 
       {showing && (
         <ScrollView
-          style={{ maxHeight: height - top - 140 }}
+          style={[styles.stackScroll, { maxHeight: height - top - 140 }]}
           contentContainerStyle={styles.stack}
           accessibilityLabel={t("notifications.bell")}
         >
@@ -166,7 +184,8 @@ export function NotificationBell() {
             return (
               <View
                 key={item.id}
-                style={styles.bubble}
+                testID="notification"
+                style={[styles.bubble, { width: bubbleWidth }]}
                 accessibilityRole="alert"
                 accessibilityLiveRegion="polite"
               >
@@ -192,6 +211,17 @@ export function NotificationBell() {
               </View>
             );
           })}
+          {items.length === 0 && (
+            // No dot, which means "new", and no ×: the bell that opened this
+            // folds it away again.
+            <View
+              testID="notification-empty"
+              style={[styles.bubble, styles.emptyBubble, { width: bubbleWidth }]}
+              accessibilityLiveRegion="polite"
+            >
+              <Text style={styles.emptyText}>{t("notifications.empty")}</Text>
+            </View>
+          )}
           {items.length > 1 && (
             <Pressable
               onPress={() => clear.mutate()}
@@ -243,14 +273,18 @@ const useStyles = makeStyles((colors) => ({
     fontWeight: fontWeights.extrabold,
     color: colors.background,
   },
+  // Without this the scroll view takes `corner`'s `alignItems: "flex-end"` as
+  // its own `alignSelf` and shrink-wraps what it holds, leaving the bubbles
+  // inside no width to be a share of.
+  stackScroll: {
+    alignSelf: "stretch",
+  },
   stack: {
     alignItems: "flex-end",
     gap: spacing.xs,
     paddingBottom: spacing.xs,
   },
   bubble: {
-    width: "100%",
-    maxWidth: 380,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
@@ -262,6 +296,18 @@ const useStyles = makeStyles((colors) => ({
     borderColor: colors.border,
     backgroundColor: colors.background,
     ...shadows.md,
+  },
+  // Nothing sits to the right of the words here, so the padding the × left
+  // room for would read as the bubble leaning left.
+  emptyBubble: {
+    paddingRight: spacing.md,
+  },
+  emptyText: {
+    flex: 1,
+    paddingVertical: spacing.xs,
+    fontSize: fontSizes.sm,
+    fontWeight: fontWeights.semibold,
+    color: colors.mutedForeground,
   },
   bubbleDot: {
     width: 8,

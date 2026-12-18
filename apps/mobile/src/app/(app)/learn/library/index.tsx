@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n";
 import { fontSizes, fontWeights, shadows, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { ScreenHeader } from "@/lib/ui/primitives";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 interface BookRow {
   id: string;
@@ -27,6 +28,7 @@ interface BookRow {
  */
 export default function LibraryScreen() {
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const { t } = useI18n();
   // Half the row each, computed: with `flex: 1` a book alone on the last
   // shelf came out wider than the pair above it.
@@ -76,7 +78,7 @@ export default function LibraryScreen() {
   return (
     <FlatList
       style={styles.container}
-      contentContainerStyle={styles.listContent}
+      contentContainerStyle={[styles.listContent, { paddingBottom: spacing.xl + tabBarSpace }]}
       data={rows}
       keyExtractor={(book) => book.id}
       // Two covers to a shelf, as on the web's narrowest grid.

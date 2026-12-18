@@ -34,6 +34,7 @@ import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles, useThemeColors } from "@/lib/theme-context";
 import { ConfirmDialog } from "@/lib/ui/confirm-dialog";
 import { Chip, LabelCaps, ScreenHeader, Tag } from "@/lib/ui/primitives";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 // Topic, chapters, sub-chapters, duration, days; then the preview. Mirrors
 // apps/web/src/app/(app)/plan/new/page.tsx, except the custom end date: no
@@ -106,6 +107,7 @@ function CheckRow({
 export default function NewPlanScreen() {
   const { t, language } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const colors = useThemeColors();
   const queryClient = useQueryClient();
   const formatMinutes = useFormatMinutes();
@@ -495,7 +497,9 @@ export default function NewPlanScreen() {
   const summary = preview.data;
   return (
     <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
+      >
         <ScreenHeader kicker={t("plan.title")} title={t("plan.wizard.title")}>
           {step < PREVIEW_STEP && (
             <Text style={styles.hint}>

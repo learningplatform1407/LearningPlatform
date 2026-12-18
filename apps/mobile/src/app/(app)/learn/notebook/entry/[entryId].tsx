@@ -8,6 +8,7 @@ import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 import { ScreenHeader } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 // entryId is either a real notebook entry id (editing) or one of these
 // sentinels (creating) — same idiom as the "uncategorized" sentinel already
@@ -19,6 +20,7 @@ const NEW_DRAWING_SENTINEL = "new-drawing";
 export default function NotebookEntryScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const { entryId } = useLocalSearchParams<{ entryId: string }>();
   const isNewText = entryId === NEW_TEXT_SENTINEL;
   const isNewDrawing = entryId === NEW_DRAWING_SENTINEL;
@@ -51,7 +53,7 @@ export default function NotebookEntryScreen() {
     // editor's body is multiline and its return key makes a new line.
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
     >

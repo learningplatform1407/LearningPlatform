@@ -32,19 +32,19 @@ replaces them.
 
 ## 2. Decisions
 
-| Decision                                                               | Rationale                                                                                                                                                                                        |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Separate `lecture_pdfs` table, not a `DocumentVersion` variant         | §1. No `extracted_content`, no versioning, no block anchors — it would be a `DocumentVersion` with half its columns permanently null.                                                            |
-| One PDF per lesson, enforced by a unique FK                            | A lesson has one official book. Multiple editions would need an edition-picker in the reader that nothing asks for.                                                                              |
-| Replacing the PDF wipes all ink, unconditionally                       | §3.                                                                                                                                                                                              |
-| Replacing the lecture text carries annotations forward by content hash | §4. The opposite choice, and the asymmetry is the point.                                                                                                                                         |
-| Ink stored as a whole `Stroke[]` per page, replaced by PUT             | Matches `NotebookEntry.strokes`, already proven. Per-stroke rows would buy concurrent editing that one user on one page does not need.                                                           |
-| Word highlights stored beside the ink, as rectangles                   | §6.1. Same row, same lifecycle (per user, per page, wiped on replace); rectangles in page units so any client can draw them without a text layer.                                                |
-| Stroke points normalized to `[0, 1]`                                   | Zoom-independent: the same array renders correctly at any scale and on any screen, which is also what lets web and mobile share one storage format.                                              |
-| Ink in a writing margin stored _outside_ `[0, 1]`                      | §6.2. The page stays the coordinate system; a margin is a wider window onto it, so turning margins on changes nothing already drawn.                                                             |
-| `page_count` is the only page metadata stored                          | §5.                                                                                                                                                                                              |
-| Page rendering: pdf.js on web, a backend-rendered image on mobile      | §6. Mobile had no renderer that could be zoomed with an overlay on it, so the API rasterizes a page on request (mobile-pdf-canvas.md §3.1). Web renders client-side, where pdf.js already works. |
-| Ink is per `(pdf, page, user)`, never shared                           | Annotations are personal. There is no "class notes" mode and no sharing surface.                                                                                                                 |
+| Decision                                                               | Rationale                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Separate `lecture_pdfs` table, not a `DocumentVersion` variant         | §1. No `extracted_content`, no versioning, no block anchors — it would be a `DocumentVersion` with half its columns permanently null.                                                                                  |
+| One PDF per lesson, enforced by a unique FK                            | A lesson has one official book. Multiple editions would need an edition-picker in the reader that nothing asks for.                                                                                                    |
+| Replacing the PDF wipes all ink, unconditionally                       | §3.                                                                                                                                                                                                                    |
+| Replacing the lecture text carries annotations forward by content hash | §4. The opposite choice, and the asymmetry is the point.                                                                                                                                                               |
+| Ink stored as a whole `Stroke[]` per page, replaced by PUT             | Matches `NotebookEntry.strokes`, already proven. Per-stroke rows would buy concurrent editing that one user on one page does not need — but see §6.5: full replace means the client must send a page's saves in order. |
+| Word highlights stored beside the ink, as rectangles                   | §6.1. Same row, same lifecycle (per user, per page, wiped on replace); rectangles in page units so any client can draw them without a text layer.                                                                      |
+| Stroke points normalized to `[0, 1]`                                   | Zoom-independent: the same array renders correctly at any scale and on any screen, which is also what lets web and mobile share one storage format.                                                                    |
+| Ink in a writing margin stored _outside_ `[0, 1]`                      | §6.2. The page stays the coordinate system; a margin is a wider window onto it, so turning margins on changes nothing already drawn.                                                                                   |
+| `page_count` is the only page metadata stored                          | §5.                                                                                                                                                                                                                    |
+| Page rendering: pdf.js on web, a backend-rendered image on mobile      | §6. Mobile had no renderer that could be zoomed with an overlay on it, so the API rasterizes a page on request (mobile-pdf-canvas.md §3.1). Web renders client-side, where pdf.js already works.                       |
+| Ink is per `(pdf, page, user)`, never shared                           | Annotations are personal. There is no "class notes" mode and no sharing surface.                                                                                                                                       |
 
 ## 3. Replacing the PDF wipes all ink
 
@@ -400,12 +400,98 @@ _that_ page. An undo that only remembered the strokes would put them on whicheve
 On mobile the notebook's `DrawingCanvas` is still reused across pages, and its `pageKey` prop guards
 the same mistake by discarding its history on a page turn.
 
-**Neither mobile reader has undo on a PDF page, and neither ever did.** `DrawingCanvas` keeps an
-undo stack, but its toolbar — the only way to reach it — is hidden whenever a parent owns the tools
-(`controlled`, which the lesson's tool notch always makes true). So the canvas reader, which writes
-a finished stroke straight into the page's cached ink, loses nothing here. It is still a gap worth
-closing: the notch has room for it, and a lesson's ink is one `PUT` per page, so one step back is
-one snapshot.
+**Undo is in the notch on both platforms, in two shapes.** Over a PDF page a step is a whole page's
+ink (`UndoStep{page, before}`, bounded at eighty) — which is what lets every kind of edit become
+undoable through one function instead of each learning to reverse itself. In the text view a step is
+instead the set an edit made and the set it took away (`AnnotationUndoOp{created, removed}`, shared
+in `packages/ui/src/learn/`), because annotations are one list for the whole lesson and have no
+restore endpoint: undoing deletes what the step created and re-POSTs what it removed, keeping the
+anchor and losing only the row's id. Marking a word for review and editing a note's text are
+undoable on neither platform. (This paragraph used to record the opposite — that neither mobile
+reader had undo at all, via `DrawingCanvas`'s unreachable toolbar. That gap was closed for the PDF
+page first and the text view after.)
+
+### 6.5 A page's saves go out in order, and nothing re-reads ink behind them
+
+Two bugs lived here, reported together as "the ink flashes, and sometimes it doesn't all save".
+
+**A page's ink was refetched while a save was in flight.** The `page-ink` queries carried no
+`staleTime`, so under react-query's default of `0` every page that left the render window and came
+back was refetched — which, mid-save, hands back the state from _before_ the save. The mutation's
+`onSuccess` wrote the server's answer back specifically to repair that, which left two unordered
+writers for one key and a third when a background refetch landed: whichever settled last won, so a
+response for an older save could revert the page from `[A,B]` to `[A]`. That is the flash.
+
+The fix is to stop the refetch rather than repair it: `staleTime: Infinity` on the ink query. This
+client is the only writer of a page's ink — it is per user and per page — so a refetch can only ever
+return what is already on screen, or something staler. With the refetch gone, the write-back has
+nothing left to repair and is gone too. `gcTime` still evicts a page left alone for five minutes,
+which is the one case worth re-reading. The error path is unchanged: a failed save still invalidates,
+because a mark that could not be stored must not sit there looking stored.
+
+**The live stroke was let go before the stored one arrived.** A third cause of the same report, and
+the one still left after the two above — on mobile only. The line under the finger is drawn from
+shared values on the UI thread, and `onFinalize` cleared them the instant the gesture ended, while
+the stroke itself was still on its way to the JS thread through `runOnJS(addStroke)`. In between,
+nobody was drawing it: the mark blinked out and came back a frame or more later, and on a page whose
+ink had not yet arrived it stayed gone for the whole of the GET `editPage` waits on — a second or so,
+which is how it was reported. Web never had this. There the live stroke is React state, so letting it
+go and writing the stored one are a single commit; of the three this is the one that could only
+happen on the platform with a UI thread of its own.
+
+`onFinalize` now leaves a finished pen stroke standing, and `addStroke` clears it once `editPage` has
+settled — stored or refused, since a stroke that could not be saved is reported through `onSaveError`
+rather than left on screen looking as though it were. The eraser and a cancelled stroke are still
+cleared in `onFinalize`, having nothing to wait for. Each stroke carries the count `liveStroke` held
+when it began, and clearing is skipped if that no longer matches, so a second stroke begun while the
+first was still being stored is not rubbed out by the first one's continuation.
+
+**And that was still not enough: writing the cache is not the same as having drawn from it.** The
+flicker survived, shorter. Clearing the live line is a shared value set from the JS thread, applied
+on the next UI frame; drawing the stored one needs a React commit and then a frame for Skia to paint
+it. Nothing orders those two, so the set still won often enough to leave a frame with the line drawn
+by nobody — the same gap as before, one frame wide instead of a second.
+
+The hand-over is therefore tied to the render rather than to the save: `editPage` reports whether it
+stored anything, `addStroke` leaves the stroke's id in a ref when it did, and an effect **with no
+dependency array** — so that it runs after every commit, including the one that drew the stored
+stroke — lets the live line go one `requestAnimationFrame` later. A frame with the stroke drawn twice,
+in the same place and the same colour, cannot be seen; a frame with it drawn neither way can. The ref
+is cleared inside that frame and not by the effect that scheduled it: a render landing inside the
+frame cancels it on the way out, and a ref still set is what makes the next run ask again. Clearing
+it earlier would let such a render swallow the hand-over and strand the live line on top of its
+stored twin — invisible, until a change of pen colour repainted it as a ghost. A refused save skips
+all of this and clears at once, there being no render coming to replace anything.
+
+**Two saves for one page could race on the server.** `upsert_ink` is a read-mutate-commit full
+replace with no version or `If-Match` check (§2), so two PUTs in flight for the same row race purely
+on commit order — and if the one carrying `[A]` commits after the one carrying `[A,B]`, stroke B is
+gone from the database, not merely off screen. Drawing two strokes quickly was enough to reach it.
+
+`apps/mobile/src/lib/pdf-ink-save.ts` keeps at most one PUT in flight per `(document, page)`, with
+the newest state waiting behind it. Because every save carries the whole page, a newer one supersedes
+an older outright, so coalescing what is waiting is lossless and costs _fewer_ requests. The queue is
+keyed outside the component deliberately: a reader that unmounts mid-save — a tab switch, the text
+view — would otherwise come back with an empty queue that knows nothing of the request still in
+flight, and the two would race on a single device. Nothing cancels it either; the api client takes no
+`AbortController`.
+
+**No server-side guard, and the reason.** An optimistic lock is the wrong shape for a full-array
+replace: a rejected stale PUT leaves the client with "refetch, re-apply, retry", which is what the
+queue already does without a round trip, and handling a 409 _well_ would need merge semantics for two
+stroke arrays — not a defined operation here. The concurrency it would guard is also near
+unreachable, since the row is `UNIQUE (lecture_pdf_id, page_number, user_id)` and only its owner may
+write it: a second writer means the same person on two devices on the same page inside one request's
+flight time. **The queue orders one client's writes, not two clients'.** If multi-device ink ever
+matters, the honest upgrade is per-stroke append-only rows — §2's rejected option, which makes
+concurrent writes commutative — not an `If-Match` bolted onto this.
+
+**An edit no longer waits on a page whose ink has not arrived.** Reading tells "no ink" from "not
+known yet", because a change saved against an assumed-empty page would replace whatever is stored.
+That guard used to _refuse_ the edit and report a failure, which threw away the stroke the finger had
+just finished — the gesture clears its live points on finalize either way, so there was nothing left
+to retry from. It now waits for the GET and applies the change on top, re-reading the cache after the
+wait so a stroke that landed meanwhile is not computed away.
 
 ## 7. Status and `error_message`
 

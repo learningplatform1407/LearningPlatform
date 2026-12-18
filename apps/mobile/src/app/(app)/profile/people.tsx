@@ -11,6 +11,7 @@ import { UserRow, useRemoveFollower } from "@/lib/social";
 import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles, useThemeColors } from "@/lib/theme-context";
 import { ScreenHeader, SegmentedSwitch } from "@/lib/ui/primitives";
+import { useTabBarSpace } from "@/lib/ui/layout";
 
 type Tab = "search" | "following" | "followers" | "activity";
 const TABS: readonly Tab[] = ["search", "following", "followers", "activity"];
@@ -30,6 +31,7 @@ function useDebounced(value: string): string {
 export default function PeopleScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const params = useLocalSearchParams<{ tab?: string }>();
   const [tab, setTab] = useState<Tab>(
     TABS.includes(params.tab as Tab) ? (params.tab as Tab) : "search",
@@ -39,7 +41,7 @@ export default function PeopleScreen() {
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
       keyboardShouldPersistTaps="handled"
     >
       <ScreenHeader kicker={t("profile.title")} title={t("social.peopleTitle")} />

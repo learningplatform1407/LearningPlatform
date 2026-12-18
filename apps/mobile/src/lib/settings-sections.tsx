@@ -22,6 +22,7 @@ import { Overlay } from "@/lib/overlay";
 import { supabase } from "@/lib/supabase";
 import { fontSizes, fontWeights, radii, shadows, spacing } from "@/lib/theme";
 import { makeStyles, useThemeColors } from "@/lib/theme-context";
+import { useTabBarSpace } from "@/lib/ui/layout";
 import { ScreenHeader, SegmentedSwitch, Select } from "@/lib/ui/primitives";
 
 /**
@@ -512,12 +513,13 @@ function useMe() {
 export function AllSettingsScreen() {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   const { data, isPending, isError, error } = useMe();
 
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
     >
@@ -546,10 +548,11 @@ function SectionShell({
 }) {
   const { t } = useI18n();
   const styles = useStyles();
+  const tabBarSpace = useTabBarSpace();
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + tabBarSpace }]}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
     >
