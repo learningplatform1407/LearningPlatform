@@ -445,7 +445,7 @@ export function PdfReader({
           });
         } catch {
           onSaveError?.();
-          return;
+          return false;
         }
       }
       // Read again rather than use what the fetch returned: another stroke
@@ -454,9 +454,13 @@ export function PdfReader({
       const before = read(page);
       if (!before) {
         onSaveError?.();
-        return;
+        return false;
       }
       edit(page, before, change(before));
+      // Stored, and so written to the cache -- which is what tells a caller
+      // that React has been given something to draw, and that a render is
+      // coming. `addStroke` waits for it.
+      return true;
     },
     [documentId, edit, inkKey, onSaveError, queryClient, read],
   );
@@ -476,10 +480,10 @@ export function PdfReader({
   // into a reader that is no longer there.
   useEffect(() => () => onUndoChange?.(false), [onUndoChange]);
 
-  /** Takes the finished line off the UI thread, now that the stored one is in
-   * the cache to stand in its place -- but only if it is still the line that
-   * was handed over. A second stroke begun while this one was being stored
-   * has taken these values for itself, and clearing them would rub it out. */
+  /** Takes the finished line off the UI thread -- but only if it is still the
+   * line that was handed over. A second stroke begun while this one was being
+   * stored has taken these values for itself, and clearing them would rub it
+   * out. */
   const clearLive = useCallback(
     (id: number) => {
       if (liveStroke.get() !== id) return;
@@ -488,6 +492,39 @@ export function PdfReader({
     },
     [liveStroke, strokePage, strokePoints],
   );
+
+  /** A stroke that is stored and is still on screen as the live line, waiting
+   * for the render that draws it as a stored one. */
+  const handedOver = useRef<number | null>(null);
+
+  // Writing the cache is not the same as having drawn from it. The stored
+  // stroke needs a React commit and then a frame for Skia to paint it, while
+  // clearing the live line is a shared value set from the JS thread, applied
+  // on the next UI frame -- and nothing orders those two. Clearing as soon as
+  // the save returned let the set win, leaving a frame with the line drawn by
+  // nobody: the flicker that survived moving the clear off `onFinalize`.
+  //
+  // So it is let go a frame *after* the commit that drew the stored one. This
+  // effect has no dependency array on purpose -- it runs after every commit,
+  // including that one -- and the frame it waits for is the one that paints
+  // it. The cost is a frame with the line drawn twice, in the same place and
+  // the same colour, which cannot be seen; the gap could be.
+  //
+  // The ref is cleared by the frame rather than by the effect that asked for
+  // it: a render landing inside that frame cancels it on the way out, and
+  // leaving the ref set is what makes this effect's next run ask again. Were
+  // it cleared here, that render would swallow the hand-over and leave the
+  // live line standing for good -- invisible on top of its stored twin until
+  // the next change of pen colour repainted it as a ghost.
+  useEffect(() => {
+    const id = handedOver.current;
+    if (id === null) return;
+    const frame = requestAnimationFrame(() => {
+      handedOver.current = null;
+      clearLive(id);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 
   // A finished stroke. `onEnd` hands it over and `onFinalize` leaves the live
   // line standing on purpose, because clearing it there runs on the UI thread
@@ -502,16 +539,20 @@ export function PdfReader({
         return;
       }
       void (async () => {
+        let stored = false;
         try {
-          await editPage(page + 1, (ink) => ({
+          stored = await editPage(page + 1, (ink) => ({
             ...ink,
             strokes: [...ink.strokes, { color, width, points }],
           }));
         } finally {
-          // Stored or refused, the live line goes: a stroke `editPage` could
-          // not save is reported through `onSaveError`, not left on screen
-          // looking as though it were.
-          clearLive(id);
+          // Stored, so a render is coming and the effect above hands over at
+          // the right frame. Refused, and nothing will be drawn in its place,
+          // so there is no render to wait for and no reason to keep the line:
+          // `onSaveError` reports it rather than leaving it on screen looking
+          // as though it were saved.
+          if (stored) handedOver.current = id;
+          else clearLive(id);
         }
       })();
     },

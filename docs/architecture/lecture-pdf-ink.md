@@ -446,6 +446,23 @@ cleared in `onFinalize`, having nothing to wait for. Each stroke carries the cou
 when it began, and clearing is skipped if that no longer matches, so a second stroke begun while the
 first was still being stored is not rubbed out by the first one's continuation.
 
+**And that was still not enough: writing the cache is not the same as having drawn from it.** The
+flicker survived, shorter. Clearing the live line is a shared value set from the JS thread, applied
+on the next UI frame; drawing the stored one needs a React commit and then a frame for Skia to paint
+it. Nothing orders those two, so the set still won often enough to leave a frame with the line drawn
+by nobody — the same gap as before, one frame wide instead of a second.
+
+The hand-over is therefore tied to the render rather than to the save: `editPage` reports whether it
+stored anything, `addStroke` leaves the stroke's id in a ref when it did, and an effect **with no
+dependency array** — so that it runs after every commit, including the one that drew the stored
+stroke — lets the live line go one `requestAnimationFrame` later. A frame with the stroke drawn twice,
+in the same place and the same colour, cannot be seen; a frame with it drawn neither way can. The ref
+is cleared inside that frame and not by the effect that scheduled it: a render landing inside the
+frame cancels it on the way out, and a ref still set is what makes the next run ask again. Clearing
+it earlier would let such a render swallow the hand-over and strand the live line on top of its
+stored twin — invisible, until a change of pen colour repainted it as a ghost. A refused save skips
+all of this and clears at once, there being no render coming to replace anything.
+
 **Two saves for one page could race on the server.** `upsert_ink` is a read-mutate-commit full
 replace with no version or `If-Match` check (§2), so two PUTs in flight for the same row race purely
 on commit order — and if the one carrying `[A]` commits after the one carrying `[A,B]`, stroke B is
