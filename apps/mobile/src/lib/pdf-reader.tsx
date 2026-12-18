@@ -179,6 +179,13 @@ export function PdfReader({
       }
       runOnJS(setView)(next);
     },
+    // Reanimated 4 ignores this on native and says so in the console
+    // ("Dependencies should only be used on the web"). It stays because the
+    // suite's hand-written Reanimated mock keys its effect off it, and is
+    // what makes the reaction run again once `onLayout` has given the reader
+    // a width -- without it no page renders at all and nine tests fail. A
+    // faithful mock would have to carry the previous value too, since the
+    // guard above leans on it to stop; the warning is the cheaper of the two.
     [layout, height, density],
   );
 
@@ -497,6 +504,12 @@ export function PdfReader({
    * for the render that draws it as a stored one. */
   const handedOver = useRef<number | null>(null);
 
+  /** How many strokes the canvas is drawing, over every page in the window.
+   * Not a count for its own sake: it is what changes when -- and only when --
+   * a render carries ink it did not carry before, which is the one commit the
+   * hand-over below is waiting for. Appending a stroke always moves it. */
+  const drawnStrokes = ink.reduce((total, page) => total + (page.data?.strokes.length ?? 0), 0);
+
   // Writing the cache is not the same as having drawn from it. The stored
   // stroke needs a React commit and then a frame for Skia to paint it, while
   // clearing the live line is a shared value set from the JS thread, applied
@@ -504,11 +517,18 @@ export function PdfReader({
   // the save returned let the set win, leaving a frame with the line drawn by
   // nobody: the flicker that survived moving the clear off `onFinalize`.
   //
-  // So it is let go a frame *after* the commit that drew the stored one. This
-  // effect has no dependency array on purpose -- it runs after every commit,
-  // including that one -- and the frame it waits for is the one that paints
-  // it. The cost is a frame with the line drawn twice, in the same place and
-  // the same colour, which cannot be seen; the gap could be.
+  // So it is let go a frame *after* the commit that drew the stored one --
+  // and `drawnStrokes` is how this knows it was that commit and not another.
+  // Depending on nothing (which is what this did first) fires the effect
+  // after *every* commit, and this canvas has plenty that carry no ink: a
+  // page image arriving, `setView` from the reaction, the bell's refetch.
+  // One of those landing in the window scheduled the frame early and cleared
+  // the live line before the ink commit, which is why the flicker became
+  // occasional rather than going away.
+  //
+  // The frame it then waits for is the one that paints. The cost is a frame
+  // with the line drawn twice, in the same place and the same colour, which
+  // cannot be seen; the gap could be.
   //
   // The ref is cleared by the frame rather than by the effect that asked for
   // it: a render landing inside that frame cancels it on the way out, and
@@ -524,7 +544,7 @@ export function PdfReader({
       clearLive(id);
     });
     return () => cancelAnimationFrame(frame);
-  });
+  }, [drawnStrokes, clearLive]);
 
   // A finished stroke. `onEnd` hands it over and `onFinalize` leaves the live
   // line standing on purpose, because clearing it there runs on the UI thread

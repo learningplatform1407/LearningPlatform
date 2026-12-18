@@ -55,12 +55,44 @@ function AppDrawerContent({
     const drawerLabel = descriptors[route.key]?.options.drawerLabel;
     const label = typeof drawerLabel === "string" ? drawerLabel : route.name;
     const Icon = NAV_ICONS[route.name];
+    const focused = activeKey === route.key;
+
+    // The rail draws its own rows rather than collapsing a `DrawerItem`.
+    // That component's row pads 16 before the icon and 24 after it, around an
+    // icon it always asks for at 24 -- 64pt of content in a 60pt rail. Its
+    // container clips (`overflow: "hidden"`), so the icon lost 4pt off its
+    // right edge and sat 4pt left of the middle of its own highlight, the
+    // highlight being the full width of the rail. None of that is reachable
+    // from out here: `style` lands on the container, and the row's padding is
+    // private to the component. (8f1985f put this at "two points, not worth
+    // fighting the library over", having assumed the padding was 16 on both
+    // sides. It is 16 and 24, and it was worth fighting.)
+    if (collapsed) {
+      return (
+        <View key={route.key} style={isProfile ? styles.railProfileGroup : undefined}>
+          <Pressable
+            onPress={() => navigation.navigate(route.name)}
+            accessibilityRole="button"
+            // The name is still what a screen reader hears, as it was when
+            // the label was rendered as nothing.
+            accessibilityLabel={label}
+            accessibilityState={{ selected: focused }}
+            style={({ pressed }) => [
+              styles.railItem,
+              focused && styles.railItemFocused,
+              pressed && styles.railItemPressed,
+            ]}
+          >
+            {Icon ? <Icon color={colors.foreground} size={24} /> : null}
+          </Pressable>
+        </View>
+      );
+    }
+
     return (
       <DrawerItem
         key={route.key}
-        // Collapsed, the row is the icon alone -- but the name is what a
-        // screen reader should still hear, and what the label would have said.
-        label={collapsed ? () => null : label}
+        label={label}
         accessibilityLabel={label}
         // The drawer's tint is a ColorValue, which is nullable; our icons take
         // a colour string. Both tints below are the same one anyway.
@@ -69,11 +101,11 @@ function AppDrawerContent({
             <Icon color={typeof color === "string" ? color : colors.foreground} size={size} />
           ) : null
         }
-        focused={activeKey === route.key}
+        focused={focused}
         activeTintColor={colors.foreground}
         inactiveTintColor={colors.foreground}
         activeBackgroundColor={colors.muted}
-        labelStyle={activeKey === route.key ? styles.drawerItemLabelActive : styles.drawerItemLabel}
+        labelStyle={focused ? styles.drawerItemLabelActive : styles.drawerItemLabel}
         onPress={() => navigation.navigate(route.name)}
         style={isProfile ? styles.profileItem : undefined}
       />
@@ -150,6 +182,30 @@ const useStyles = makeStyles((colors) => ({
   },
   spacer: {
     flexGrow: 1,
+  },
+  // A square in the middle of the 60pt rail with the icon centred in it, so
+  // the highlight is centred on the icon rather than on a row whose padding
+  // pushed the icon off to one side of it.
+  railItem: {
+    height: 44,
+    marginHorizontal: (DRAWER_RAIL_WIDTH - 44) / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.full,
+  },
+  railItemFocused: {
+    backgroundColor: colors.muted,
+  },
+  railItemPressed: {
+    backgroundColor: colors.muted,
+  },
+  // Profile sits under the same line it sits under when the drawer is open --
+  // drawn across the rail rather than on the row, which is a circle here.
+  railProfileGroup: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    marginTop: spacing.sm,
+    paddingTop: spacing.sm,
   },
   drawerItemLabel: {
     fontSize: 14.5,
