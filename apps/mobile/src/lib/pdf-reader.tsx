@@ -1,5 +1,5 @@
 import type { PageImageWidth } from "@lp/api-client";
-import type { LessonPageInk, PageHighlight, PageWord, Stroke, StrokePoint } from "@lp/contracts";
+import type { LessonPageInk, PageHighlight, PageWord, StrokePoint } from "@lp/contracts";
 import { clearHighlightRects, highlightIndex, pageColors, PEN_SIZE_SCALE } from "@lp/ui";
 import { Canvas, Group, Image as SkiaImage, Path, RoundedRect } from "@shopify/react-native-skia";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -104,6 +104,14 @@ const ZOOM_MS = 220;
 const PAGE_RADIUS = 4;
 /** Re-read the page images' token this often; a lesson outlasts an hour. */
 const AUTH_HEADER_STALE_MS = 5 * 60 * 1000;
+/**
+ * How long a stored stroke keeps its live line after the cache was written.
+ * Nine frames at 60Hz -- not a measurement of anything, just comfortably more
+ * than a commit and a paint, including in a debug build where both are slower.
+ * Overshooting is invisible (the same line, drawn twice), undershooting is the
+ * flicker, so it is set to overshoot.
+ */
+const LIVE_HANDOVER_MS = 150;
 
 /** What the canvas has to be told about, and only when it changes. */
 interface ReaderView {
@@ -352,6 +360,8 @@ export function PdfReader({
   const strokePage = useSharedValue(-1);
   const strokePoints = useSharedValue<StrokePoint[]>([]);
   const erased = useSharedValue(false);
+  /** Where the eraser last actually asked the page a question. */
+  const lastErase = useSharedValue({ x: 0, y: 0 });
   // Which stroke the two values above are holding, counted up as each one
   // starts. The JS side clears them once it has stored the stroke it was
   // handed, and this is how it knows it is clearing that stroke rather than a
@@ -500,51 +510,16 @@ export function PdfReader({
     [liveStroke, strokePage, strokePoints],
   );
 
-  /** A stroke that is stored and is still on screen as the live line, waiting
-   * for the render that draws it as a stored one. */
-  const handedOver = useRef<number | null>(null);
-
-  /** How many strokes the canvas is drawing, over every page in the window.
-   * Not a count for its own sake: it is what changes when -- and only when --
-   * a render carries ink it did not carry before, which is the one commit the
-   * hand-over below is waiting for. Appending a stroke always moves it. */
-  const drawnStrokes = ink.reduce((total, page) => total + (page.data?.strokes.length ?? 0), 0);
-
-  // Writing the cache is not the same as having drawn from it. The stored
-  // stroke needs a React commit and then a frame for Skia to paint it, while
-  // clearing the live line is a shared value set from the JS thread, applied
-  // on the next UI frame -- and nothing orders those two. Clearing as soon as
-  // the save returned let the set win, leaving a frame with the line drawn by
-  // nobody: the flicker that survived moving the clear off `onFinalize`.
-  //
-  // So it is let go a frame *after* the commit that drew the stored one --
-  // and `drawnStrokes` is how this knows it was that commit and not another.
-  // Depending on nothing (which is what this did first) fires the effect
-  // after *every* commit, and this canvas has plenty that carry no ink: a
-  // page image arriving, `setView` from the reaction, the bell's refetch.
-  // One of those landing in the window scheduled the frame early and cleared
-  // the live line before the ink commit, which is why the flicker became
-  // occasional rather than going away.
-  //
-  // The frame it then waits for is the one that paints. The cost is a frame
-  // with the line drawn twice, in the same place and the same colour, which
-  // cannot be seen; the gap could be.
-  //
-  // The ref is cleared by the frame rather than by the effect that asked for
-  // it: a render landing inside that frame cancels it on the way out, and
-  // leaving the ref set is what makes this effect's next run ask again. Were
-  // it cleared here, that render would swallow the hand-over and leave the
-  // live line standing for good -- invisible on top of its stored twin until
-  // the next change of pen colour repainted it as a ghost.
+  // Every timer still waiting to let a stored stroke's live line go, so that
+  // leaving the reader does not leave one running.
+  const handovers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
-    const id = handedOver.current;
-    if (id === null) return;
-    const frame = requestAnimationFrame(() => {
-      handedOver.current = null;
-      clearLive(id);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [drawnStrokes, clearLive]);
+    const timers = handovers.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   // A finished stroke. `onEnd` hands it over and `onFinalize` leaves the live
   // line standing on purpose, because clearing it there runs on the UI thread
@@ -565,14 +540,34 @@ export function PdfReader({
             ...ink,
             strokes: [...ink.strokes, { color, width, points }],
           }));
-        } finally {
-          // Stored, so a render is coming and the effect above hands over at
-          // the right frame. Refused, and nothing will be drawn in its place,
-          // so there is no render to wait for and no reason to keep the line:
-          // `onSaveError` reports it rather than leaving it on screen looking
-          // as though it were saved.
-          if (stored) handedOver.current = id;
-          else clearLive(id);
+        } catch {
+          stored = false;
+        }
+        // Refused: nothing is coming to be drawn in its place, so there is
+        // nothing to wait for. `onSaveError` reports it rather than leaving it
+        // on screen looking as though it were saved.
+        if (!stored) {
+          clearLive(id);
+        } else {
+          // Stored, so a render is on its way. The live line goes once it has
+          // certainly been drawn over -- and a timer is what makes that
+          // certain, because it runs on the JS thread and therefore *cannot*
+          // run before the React work `setQueryData` has already queued ahead
+          // of it. A frame callback can: it is the UI thread's clock, not
+          // this queue's, which is how the last two attempts at this still
+          // left a gap.
+          //
+          // So the only unknown left is commit-to-paint, and the wait is
+          // deliberately far longer than that rather than exactly it. The
+          // cost of waiting too long is the stroke drawn twice, in the same
+          // place and the same colour, which is invisible; the cost of too
+          // short is the flicker. There is no API that reports "painted", so
+          // generosity is the whole technique here.
+          const timer = setTimeout(() => {
+            handovers.current.delete(timer);
+            clearLive(id);
+          }, LIVE_HANDOVER_MS);
+          handovers.current.add(timer);
         }
       })();
     },
@@ -589,8 +584,13 @@ export function PdfReader({
       const strokes = eraseStrokesAtPoint(ink.strokes, { x, y }, ERASER_RADIUS);
       // The eraser takes marks with it, as it always has.
       const highlights = ink.highlights.filter((one) => !hitsHighlight(one, { x, y }));
-      const count = (list: Stroke[]) => list.reduce((total, one) => total + one.points.length, 0);
-      if (count(strokes) === count(ink.strokes) && highlights.length === ink.highlights.length) {
+      // Identity, not arithmetic: `eraseStrokesAtPoint` hands back the array it
+      // was given when it rubbed nothing out. This used to total up every point
+      // on the page twice over to answer the same question, once per touch
+      // event, on top of the pass the eraser itself had just made -- three
+      // walks of the whole page per event, for an event that usually changes
+      // nothing at all.
+      if (strokes === ink.strokes && highlights.length === ink.highlights.length) {
         return;
       }
       erased.set(true);
@@ -651,6 +651,7 @@ export function PdfReader({
         // moved to where the eraser landed, so leaving them would redraw that
         // line on this page until the stroke's continuation cleared them.
         strokePoints.set([]);
+        lastErase.set({ x: at.u, y: at.v });
         runOnJS(startErase)(at.page, at.u, at.v);
         return;
       }
@@ -670,6 +671,17 @@ export function PdfReader({
         layout,
       );
       if (tool?.type === "eraser") {
+        // Asking costs a pass over every point on the page, so don't ask again
+        // until the eraser has moved far enough to be over ink it has not
+        // already considered -- a quarter of its own radius. A finger reports
+        // dozens of events across a few points of travel, and all but the
+        // first of them were finding exactly what the one before found.
+        const last = lastErase.get();
+        const dx = on.x - last.x;
+        const dy = on.y - last.y;
+        const step = ERASER_RADIUS / 4;
+        if (dx * dx + dy * dy < step * step) return;
+        lastErase.set({ x: on.x, y: on.y });
         runOnJS(eraseAt)(page, on.x, on.y);
         return;
       }
