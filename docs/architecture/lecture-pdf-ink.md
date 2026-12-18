@@ -144,6 +144,19 @@ The tools in the lesson's tool notch (markers, pen, eraser) work on a page direc
 or eraser is up, a drag draws or erases, so the lesson stops scrolling until the tool is put down —
 and a pinch is offered only with no tool in hand, by the same rule.
 
+**The pen and the eraser are both sized**, by the same three names and the same `PEN_SIZE_SCALE`
+(`packages/ui/src/tokens/colors.ts`). Each surface keeps its own base measurement and the size scales
+it, so `medium` is what each one already was: the nib's `STROKE_WIDTH`, mobile's `ERASER_RADIUS`
+(a fraction of the page), and web's `ERASER_POINTS` (PDF points). That vocabulary is the only thing
+the two readers share here — neither the radius nor the tool type is shared, and there is no need for
+them to be as long as the names are. The sizes appear in the notch only while that tool is in hand,
+which is also what stops the notch carrying six size buttons at once, and the chosen size is
+remembered while the tool is put down.
+
+On mobile the eraser's radius also sets how often the gesture asks the page anything at all: it
+re-checks once the finger has moved a quarter of that radius, so a thick eraser asks in longer
+strides than a thin one rather than four times too often.
+
 ### 6.1 Highlights on PDF pages
 
 Web PDF mode also has the reader's word-level marker. pdf.js's `getTextContent()` gives runs of text

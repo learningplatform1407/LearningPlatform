@@ -22,6 +22,10 @@ export const notebook: Messages["notebook"] = {
   penColor: "Culoarea pixului — {color}",
   penSize: "Grosimea pixului — {size}",
   penSizes: "Grosimea pixului",
+  // `subțire / medie / groasă` are feminine and agree with "grosimea" either
+  // way, so the eraser's sizes reuse the pen's words unchanged.
+  eraserSize: "Grosimea gumei — {size}",
+  eraserSizes: "Grosimea gumei",
   tool: "Unealtă",
   pen: "Pix",
   eraser: "Gumă",

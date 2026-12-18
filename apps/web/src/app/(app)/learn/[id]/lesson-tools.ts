@@ -9,7 +9,10 @@ export type SwatchIndex = 0 | 1 | 2 | 3 | 4;
 export type LessonTool =
   | { kind: "highlight"; color: SwatchIndex }
   | { kind: "pen"; color: SwatchIndex; size: PenSize }
-  | { kind: "eraser" }
+  // Sized the way the pen is, by the same three names. Each reader has its own
+  // base radius in its own units -- `ERASER_POINTS` here, a fraction of the
+  // page on mobile -- and `medium` is whatever that radius already was.
+  | { kind: "eraser"; size: PenSize }
   | { kind: "note" }
   // Admin only: marks which words the Review tab hides. Offered from the
   // lesson itself, because the only way to choose a good gap is to read the

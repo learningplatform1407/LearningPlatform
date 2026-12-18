@@ -20,6 +20,8 @@ export const notebook = {
   penColor: "Pen color — {color}",
   penSize: "Pen size — {size}",
   penSizes: "Pen size",
+  eraserSize: "Eraser size — {size}",
+  eraserSizes: "Eraser size",
   tool: "Tool",
   pen: "Pen",
   eraser: "Eraser",

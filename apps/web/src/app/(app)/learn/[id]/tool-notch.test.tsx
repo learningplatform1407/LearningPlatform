@@ -11,6 +11,7 @@ function renderNotch(
   tool: LessonTool,
   {
     onPenSize = vi.fn(),
+    onEraserSize = vi.fn(),
     onTool = vi.fn(),
     onMargins = vi.fn(),
     viewMode = "pdf",
@@ -18,6 +19,7 @@ function renderNotch(
     margins = false,
   }: {
     onPenSize?: Mock;
+    onEraserSize?: Mock;
     onTool?: Mock;
     onMargins?: Mock;
     viewMode?: LessonViewMode;
@@ -36,6 +38,7 @@ function renderNotch(
         onToggleToc={vi.fn()}
         onSwatch={vi.fn()}
         onPenSize={onPenSize}
+        onEraserSize={onEraserSize}
         onTool={onTool}
         onUndo={vi.fn()}
         textScaleAvailable={false}
@@ -47,7 +50,7 @@ function renderNotch(
       />
     </ToastProvider>,
   );
-  return { onPenSize, onTool, onMargins };
+  return { onPenSize, onEraserSize, onTool, onMargins };
 }
 
 describe("ToolNotch pen sizes", () => {
@@ -70,6 +73,32 @@ describe("ToolNotch pen sizes", () => {
 
     await userEvent.setup().click(screen.getByRole("button", { name: "Pen size — thick" }));
     expect(onPenSize).toHaveBeenCalledWith("thick");
+  });
+});
+
+describe("ToolNotch eraser sizes", () => {
+  test("are offered only while the eraser is in hand", () => {
+    renderNotch({ kind: "pen", color: 1, size: "medium" });
+    // The pen's are there; the eraser's are not, which is also what keeps the
+    // notch from carrying six size buttons at once.
+    expect(screen.getByRole("group", { name: "Pen size" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Eraser size" })).not.toBeInTheDocument();
+  });
+
+  test("show the eraser's size as pressed, and pick another", async () => {
+    const { onEraserSize } = renderNotch({ kind: "eraser", size: "medium" });
+
+    expect(screen.getByRole("button", { name: "Eraser size — medium" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Eraser size — thin" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Eraser size — thick" }));
+    expect(onEraserSize).toHaveBeenCalledWith("thick");
   });
 });
 

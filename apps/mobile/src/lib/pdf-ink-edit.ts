@@ -15,7 +15,10 @@ import type { PenSize } from "@lp/ui";
 export type PdfTool =
   | { type: "highlight"; color: string }
   | { type: "pen"; color: string; size: PenSize }
-  | { type: "eraser" }
+  // The eraser is sized the way the pen is, by the same three names: the
+  // radius below is what `medium` means, so nothing moves for anyone who
+  // never touches the control.
+  | { type: "eraser"; size: PenSize }
   | null;
 
 /**

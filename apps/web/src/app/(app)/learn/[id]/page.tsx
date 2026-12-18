@@ -100,6 +100,8 @@ export default function LecturePage() {
   // Remembered while the pen is put down, so picking it up again draws at
   // the size last chosen.
   const [penSize, setPenSize] = useState<PenSize>("medium");
+  // The same for the eraser, remembered the same way.
+  const [eraserSize, setEraserSize] = useState<PenSize>("medium");
   // A lesson opened from the contents arrives with them still open (`toc=1`),
   // so moving through a chapter doesn't close the drawer at every step.
   const [tocOpen, setTocOpen] = useState(() => searchParams.get("toc") === "1");
@@ -446,6 +448,7 @@ export default function LecturePage() {
           size: penSize,
         };
       }
+      if (kind === "eraser") return { kind: "eraser", size: eraserSize };
       return { kind };
     });
   }
@@ -453,6 +456,11 @@ export default function LecturePage() {
   function choosePenSize(size: PenSize) {
     setPenSize(size);
     setTool((current) => (current?.kind === "pen" ? { ...current, size } : current));
+  }
+
+  function chooseEraserSize(size: PenSize) {
+    setEraserSize(size);
+    setTool((current) => (current?.kind === "eraser" ? { ...current, size } : current));
   }
 
   function chooseSwatch(color: SwatchIndex) {
@@ -640,6 +648,7 @@ export default function LecturePage() {
         onToggleToc={() => setTocOpen((open) => !open)}
         onSwatch={chooseSwatch}
         onPenSize={choosePenSize}
+        onEraserSize={chooseEraserSize}
         onTool={chooseTool}
         onUndo={() => void undo()}
         textScale={textScale}

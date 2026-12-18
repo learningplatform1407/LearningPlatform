@@ -163,7 +163,7 @@ Keep or build these behaviours. They are part of how the design feels:
 - **Drag to mark.** On PDF pages, interpolate between pointer events every 2 page units so fast drags don't skip words. In Text mode, everything between the start word and the current word gets marked.
 - **Pen.** Strokes are smoothed with quadratic Bézier curves through point midpoints, sampled with `getCoalescedEvents()`. Stroke width is about 1.3pt for mouse and touch, and `1 + pressure × 0.7` for a stylus.
 - **Pen vs. finger.** Until the first `pointerType === 'pen'` event, a finger draws (with `touch-action: none` on pages). After a pen has been seen, fingers only scroll and only the pen draws.
-- **Eraser** removes highlights and any stroke passing within about 4 units.
+- **Eraser** removes highlights and any stroke passing within about 4 units — at `medium`. It is sized the way the pen is, by the same three names and the same `PEN_SIZE_SCALE`, so `thin` reaches about 2.2 units and `thick` about 8.8. The sizes show only while the eraser is in hand, as the pen's nibs do, and the chosen one is remembered while it is put down.
 - **Undo**: up to 80 steps; gestures that changed nothing aren't recorded. A quick two-finger tap (under 380ms, under 10px of movement) also undoes.
 - **Keyboard (Lesson only, ignored while typing)**:
   - `1`–`5` pick a marker colour

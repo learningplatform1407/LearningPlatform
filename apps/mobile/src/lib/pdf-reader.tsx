@@ -386,6 +386,10 @@ export function PdfReader({
   const inkTool = tool?.type === "pen" || tool?.type === "eraser";
   const penColor = tool?.type === "pen" ? tool.color : "#1D1F23";
   const penWidth = tool?.type === "pen" ? STROKE_WIDTH * PEN_SIZE_SCALE[tool.size] : STROKE_WIDTH;
+  // How far the eraser reaches, scaled by its size the way the nib above is.
+  // `medium` is exactly the radius the eraser had before it had sizes.
+  const eraserRadius =
+    tool?.type === "eraser" ? ERASER_RADIUS * PEN_SIZE_SCALE[tool.size] : ERASER_RADIUS;
 
   // The stroke being drawn: the page it started on, and its points so far
   // in that page's units. Both on the UI thread, so the line follows the
@@ -614,9 +618,10 @@ export function PdfReader({
       const key = inkKey(page + 1);
       const ink = queryClient.getQueryData<LessonPageInk>(key);
       if (!ink) return;
-      const strokes = eraseStrokesAtPoint(ink.strokes, { x, y }, ERASER_RADIUS);
-      // The eraser takes marks with it, as it always has.
-      const kept = ink.highlights.filter((one) => !hitsHighlight(one, { x, y }));
+      const strokes = eraseStrokesAtPoint(ink.strokes, { x, y }, eraserRadius);
+      // The eraser takes marks with it, as it always has, and reaches as far
+      // over them as it does over ink.
+      const kept = ink.highlights.filter((one) => !hitsHighlight(one, { x, y }, eraserRadius));
       // The same array back when nothing was rubbed out of it, for the reason
       // the strokes come back the same: a fresh array redraws marks that did
       // not change.
@@ -633,7 +638,7 @@ export function PdfReader({
       erased.set(true);
       queryClient.setQueryData(key, { strokes, highlights });
     },
-    [erased, inkKey, queryClient],
+    [erased, eraserRadius, inkKey, queryClient],
   );
 
   /** The page's ink when the eraser landed: one step back per gesture,
@@ -716,7 +721,10 @@ export function PdfReader({
         const last = lastErase.get();
         const dx = on.x - last.x;
         const dy = on.y - last.y;
-        const step = ERASER_RADIUS / 4;
+        // A quarter of the radius it actually has, not of the one it used to
+        // have: a thick eraser covers new ink in longer strides, and asking at
+        // the thin eraser's interval would be asking four times too often.
+        const step = eraserRadius / 4;
         if (dx * dx + dy * dy < step * step) return;
         lastErase.set({ x: on.x, y: on.y });
         runOnJS(eraseAt)(page, on.x, on.y);
