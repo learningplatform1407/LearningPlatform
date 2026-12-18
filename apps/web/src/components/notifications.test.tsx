@@ -165,6 +165,25 @@ test("the bell folds the stack away and back", async () => {
   expect(screen.getAllByRole("status")).toHaveLength(3);
 });
 
+test("an empty bell says so, but only when asked", async () => {
+  listNotifications.mockResolvedValue([]);
+  const user = userEvent.setup();
+  renderBell();
+
+  const bell = await screen.findByRole("button", { name: "Notifications" });
+  await waitFor(() => expect(listNotifications).toHaveBeenCalled());
+  // Nothing opens on its own when there is nothing to open: "all caught up"
+  // answers a click, it does not announce itself.
+  expect(screen.queryByText("You're all caught up.")).toBeNull();
+
+  await user.click(bell);
+  expect(screen.getByText("You're all caught up.")).toBeTruthy();
+
+  // And the same bell folds it away, since the bubble carries no ×.
+  await user.click(bell);
+  expect(screen.queryByText("You're all caught up.")).toBeNull();
+});
+
 test("with notifications off in Settings nothing pops open on its own", async () => {
   getMe.mockResolvedValue({ settings: { notifications_enabled: false } });
   const user = userEvent.setup();

@@ -155,6 +155,24 @@ test("each one closes on its own, or all at once", async () => {
   expect(screen.getByLabelText("Notifications")).toBeTruthy();
 });
 
+test("an empty bell says so, but only when asked", async () => {
+  mockListNotifications.mockResolvedValue([]);
+  renderBell();
+
+  const bell = await screen.findByLabelText("Notifications");
+  await waitFor(() => expect(mockListNotifications).toHaveBeenCalled());
+  // Nothing opens on its own when there is nothing to open: "all caught up"
+  // answers a press, it does not announce itself.
+  expect(screen.queryByTestId("notification-empty")).toBeNull();
+
+  fireEvent.press(bell);
+  expect(screen.getByText("You're all caught up.")).toBeTruthy();
+
+  // And the same bell folds it away, since the bubble carries no ×.
+  fireEvent.press(bell);
+  expect(screen.queryByTestId("notification-empty")).toBeNull();
+});
+
 test("with notifications off in Settings nothing pops open on its own", async () => {
   mockGetMe.mockResolvedValue({ settings: { notifications_enabled: false } });
   renderBell();

@@ -76,3 +76,12 @@ Backend: `services/api/app/notifications/`, API `/v1/me/notifications`.
     first place. A test pins it, because `width: "100%"` reads as perfectly
     reasonable and the failure looks like a styling whim rather than a layout
     rule.
+13. **An empty bell answers, instead of doing nothing.** Pressing it with
+    nothing waiting shows one bubble — `notifications.empty`, "You're all
+    caught up." — which the same press folds away again; it carries no × and
+    no action, since there is nothing to close or go to. It opens on a press
+    only, never on its own, so nobody is interrupted to be told there is
+    nothing to tell them (rule 8 governs the ones that _do_ pop). Before this
+    the bell took the press and did nothing at all, there being no empty state
+    to show — while the string for one sat written and translated in both
+    locales, read by neither platform.

@@ -134,7 +134,13 @@ export function NotificationBell() {
     if (href) router.push(href as never);
   }
 
-  const showing = (opened ?? popUp) && items.length > 0;
+  // Notifications open on their own as the setting allows; "all caught up"
+  // only ever appears because the bell was pressed for it, which is why the
+  // empty case asks for `opened` rather than falling back to `popUp`. The
+  // bell was pressable with nothing to show before this and simply did
+  // nothing, there being no empty state to show -- though its words had been
+  // written and translated, and were sitting unused.
+  const showing = items.length > 0 ? (opened ?? popUp) : opened === true;
   const top = (insets?.top ?? 0) + spacing.sm;
   // Worked out rather than written as a percentage -- the web half computes
   // this too (`w-[min(380px,calc(100vw-48px))]`), and for the same reason.
@@ -205,6 +211,17 @@ export function NotificationBell() {
               </View>
             );
           })}
+          {items.length === 0 && (
+            // No dot, which means "new", and no ×: the bell that opened this
+            // folds it away again.
+            <View
+              testID="notification-empty"
+              style={[styles.bubble, styles.emptyBubble, { width: bubbleWidth }]}
+              accessibilityLiveRegion="polite"
+            >
+              <Text style={styles.emptyText}>{t("notifications.empty")}</Text>
+            </View>
+          )}
           {items.length > 1 && (
             <Pressable
               onPress={() => clear.mutate()}
@@ -279,6 +296,18 @@ const useStyles = makeStyles((colors) => ({
     borderColor: colors.border,
     backgroundColor: colors.background,
     ...shadows.md,
+  },
+  // Nothing sits to the right of the words here, so the padding the × left
+  // room for would read as the bubble leaning left.
+  emptyBubble: {
+    paddingRight: spacing.md,
+  },
+  emptyText: {
+    flex: 1,
+    paddingVertical: spacing.xs,
+    fontSize: fontSizes.sm,
+    fontWeight: fontWeights.semibold,
+    color: colors.mutedForeground,
   },
   bubbleDot: {
     width: 8,

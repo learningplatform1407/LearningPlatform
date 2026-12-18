@@ -116,7 +116,13 @@ export function NotificationBell() {
     if (href) router.push(href);
   }
 
-  const showing = (opened ?? popUp) && items.length > 0;
+  // Notifications open on their own as the setting allows; "all caught up"
+  // only ever appears because the bell was pressed for it, which is why the
+  // empty case asks for `opened` rather than falling back to `popUp`. The
+  // bell was clickable with nothing to show before this and simply did
+  // nothing, there being no empty state to show -- though its words had been
+  // written and translated, and were sitting unused.
+  const showing = items.length > 0 ? (opened ?? popUp) : opened === true;
   return (
     <div className="pointer-events-none fixed top-[calc(9px+env(safe-area-inset-top,0px))] right-md z-[70] flex max-w-[calc(100vw-32px)] flex-col items-end gap-xs">
       <button
@@ -156,6 +162,18 @@ export function NotificationBell() {
               onClose={() => dismiss.mutate(item.id)}
             />
           ))}
+          {items.length === 0 && (
+            /* No dot, which means "new", and no ×: the bell that opened this
+               folds it away again. */
+            <li
+              role="status"
+              className="flex w-[min(380px,calc(100vw-48px))] animate-[drawer-in-right_0.25s_ease] items-center rounded-lg border border-border bg-background px-md py-1.5 shadow-bubble motion-reduce:animate-none"
+            >
+              <span className="min-w-0 flex-1 px-xs py-1 text-toc leading-snug font-semibold text-muted-foreground">
+                {t("notifications.empty")}
+              </span>
+            </li>
+          )}
           {items.length > 1 && (
             <li>
               <button
