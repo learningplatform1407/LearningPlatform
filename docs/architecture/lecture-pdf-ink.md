@@ -429,6 +429,23 @@ nothing left to repair and is gone too. `gcTime` still evicts a page left alone 
 which is the one case worth re-reading. The error path is unchanged: a failed save still invalidates,
 because a mark that could not be stored must not sit there looking stored.
 
+**The live stroke was let go before the stored one arrived.** A third cause of the same report, and
+the one still left after the two above — on mobile only. The line under the finger is drawn from
+shared values on the UI thread, and `onFinalize` cleared them the instant the gesture ended, while
+the stroke itself was still on its way to the JS thread through `runOnJS(addStroke)`. In between,
+nobody was drawing it: the mark blinked out and came back a frame or more later, and on a page whose
+ink had not yet arrived it stayed gone for the whole of the GET `editPage` waits on — a second or so,
+which is how it was reported. Web never had this. There the live stroke is React state, so letting it
+go and writing the stored one are a single commit; of the three this is the one that could only
+happen on the platform with a UI thread of its own.
+
+`onFinalize` now leaves a finished pen stroke standing, and `addStroke` clears it once `editPage` has
+settled — stored or refused, since a stroke that could not be saved is reported through `onSaveError`
+rather than left on screen looking as though it were. The eraser and a cancelled stroke are still
+cleared in `onFinalize`, having nothing to wait for. Each stroke carries the count `liveStroke` held
+when it began, and clearing is skipped if that no longer matches, so a second stroke begun while the
+first was still being stored is not rubbed out by the first one's continuation.
+
 **Two saves for one page could race on the server.** `upsert_ink` is a read-mutate-commit full
 replace with no version or `If-Match` check (§2), so two PUTs in flight for the same row race purely
 on commit order — and if the one carrying `[A]` commits after the one carrying `[A,B]`, stroke B is

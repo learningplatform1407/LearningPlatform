@@ -345,6 +345,11 @@ export function PdfReader({
   const strokePage = useSharedValue(-1);
   const strokePoints = useSharedValue<StrokePoint[]>([]);
   const erased = useSharedValue(false);
+  // Which stroke the two values above are holding, counted up as each one
+  // starts. The JS side clears them once it has stored the stroke it was
+  // handed, and this is how it knows it is clearing that stroke rather than a
+  // second one begun while it was storing the first.
+  const liveStroke = useSharedValue(0);
 
   const inkKey = useCallback((page: number) => ["page-ink", documentId, page], [documentId]);
 
@@ -471,18 +476,46 @@ export function PdfReader({
   // into a reader that is no longer there.
   useEffect(() => () => onUndoChange?.(false), [onUndoChange]);
 
-  // A finished stroke. The cache is written before the live stroke is let
-  // go, in the same tick, so the drawn line and the stored one swap over
-  // inside one commit rather than blinking between them.
-  const addStroke = useCallback(
-    (page: number, points: StrokePoint[], color: string, width: number) => {
-      if (page < 0 || points.length < 2) return;
-      void editPage(page + 1, (ink) => ({
-        ...ink,
-        strokes: [...ink.strokes, { color, width, points }],
-      }));
+  /** Takes the finished line off the UI thread, now that the stored one is in
+   * the cache to stand in its place -- but only if it is still the line that
+   * was handed over. A second stroke begun while this one was being stored
+   * has taken these values for itself, and clearing them would rub it out. */
+  const clearLive = useCallback(
+    (id: number) => {
+      if (liveStroke.get() !== id) return;
+      strokePage.set(-1);
+      strokePoints.set([]);
     },
-    [editPage],
+    [liveStroke, strokePage, strokePoints],
+  );
+
+  // A finished stroke. `onEnd` hands it over and `onFinalize` leaves the live
+  // line standing on purpose, because clearing it there runs on the UI thread
+  // frames before `runOnJS` arrives here: the stroke blinked out and came
+  // back, and on a page still waiting for its ink it stayed gone for the
+  // whole of the GET `editPage` sits through. Web has no such gap, both
+  // halves of that swap being one React commit there.
+  const addStroke = useCallback(
+    (page: number, points: StrokePoint[], color: string, width: number, id: number) => {
+      if (page < 0 || points.length < 2) {
+        clearLive(id);
+        return;
+      }
+      void (async () => {
+        try {
+          await editPage(page + 1, (ink) => ({
+            ...ink,
+            strokes: [...ink.strokes, { color, width, points }],
+          }));
+        } finally {
+          // Stored or refused, the live line goes: a stroke `editPage` could
+          // not save is reported through `onSaveError`, not left on screen
+          // looking as though it were.
+          clearLive(id);
+        }
+      })();
+    },
+    [clearLive, editPage],
   );
 
   // Erasing shows its work as the finger moves and saves once, when it
@@ -549,8 +582,14 @@ export function PdfReader({
         layout,
       );
       strokePage.set(at.page);
+      liveStroke.set(liveStroke.get() + 1);
       if (tool?.type === "eraser") {
         erased.set(false);
+        // The eraser does not draw a live line, and a pen stroke still being
+        // stored has left its points here: `strokePage` above has just been
+        // moved to where the eraser landed, so leaving them would redraw that
+        // line on this page until the stroke's continuation cleared them.
+        strokePoints.set([]);
         runOnJS(startErase)(at.page, at.u, at.v);
         return;
       }
@@ -588,11 +627,16 @@ export function PdfReader({
         runOnJS(commitErase)(page);
         return;
       }
-      runOnJS(addStroke)(page, strokePoints.get(), penColor, penWidth);
+      runOnJS(addStroke)(page, strokePoints.get(), penColor, penWidth, liveStroke.get());
     })
-    .onFinalize(() => {
-      // Whatever happened -- finished, cancelled by a system gesture, or
-      // the screen left -- nothing is left half-drawn.
+    .onFinalize((_event, success) => {
+      // A pen stroke that finished is cleared by `addStroke` instead, once
+      // what it drew is in the cache to replace it. Everything else is
+      // cleared here, so nothing is left half-drawn: the eraser, which shows
+      // its work as it goes and has nothing waiting on a round trip, and a
+      // stroke cancelled by a system gesture or by the screen being left,
+      // which is never handed over at all.
+      if (success && tool?.type !== "eraser") return;
       strokePage.set(-1);
       strokePoints.set([]);
     });

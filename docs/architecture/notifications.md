@@ -57,8 +57,22 @@ Backend: `services/api/app/notifications/`, API `/v1/me/notifications`.
     one lands on Feed, Exams, Plan or a profile, and on a phone `NotchTabBar`
     floats over the content with no height in the layout — so a screen that
     does not leave room for it hides the end of its own list behind the bar,
-    unreachable, because a scroll view cannot scroll past its content. That is
-    what "notifications don't appear in full when you open them" turned out to
-    be. Every scrolling screen in the tab navigator takes the allowance from
+    unreachable, because a scroll view cannot scroll past its content. Every
+    scrolling screen in the tab navigator takes the allowance from
     `useTabBarSpace()` (`lib/ui/layout.ts`), which is zero on a tablet, where
-    the sidebar replaces the bar.
+    the sidebar replaces the bar. (This was first written down here as the
+    explanation for "notifications don't appear in full when you open them".
+    It was not that. It is a real bug of its own, found while looking for
+    that one, which is 12.)
+12. **A bubble is given its width, not a share of one.** `corner` aligns its
+    children to its end, so the stack it holds is sized by what is inside it —
+    and a bubble asking for `width: "100%"` of that was asking for a share of
+    a width that was waiting on the answer. Yoga resolves that to `auto`, the
+    row shrinks to its longest word, and each notification arrives as a column
+    of one-word lines. That is what the report was. Both halves now compute
+    the width — `min(380, viewport − margins)`, already the shape of web's
+    `w-[min(380px,calc(100vw-48px))]` — and on mobile the stack stretches
+    across `corner` so there is a definite width to take a share of in the
+    first place. A test pins it, because `width: "100%"` reads as perfectly
+    reasonable and the failure looks like a styling whim rather than a layout
+    rule.

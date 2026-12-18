@@ -1,9 +1,11 @@
 import type { AppNotification } from "@lp/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Dimensions, StyleSheet } from "react-native";
 
 import { DailyQuestionProvider } from "@/lib/daily-question-overlay";
 import { NotificationBell } from "@/lib/notifications";
+import { spacing } from "@/lib/theme";
 
 const mockListNotifications = jest.fn();
 const mockDismissNotification = jest.fn();
@@ -103,6 +105,22 @@ test("the bell counts what's open and stacks it newest first", async () => {
     "Today's plan: 2 lessons waiting",
     "Question of the day available",
   ]);
+});
+
+test("a notification is given its width in points, not a share of its parent", async () => {
+  renderBell();
+
+  const bubbles = await screen.findAllByTestId("notification");
+  expect(bubbles).toHaveLength(3);
+  // `corner` aligns its children to its end, so the stack holding these is
+  // sized by what is inside it -- and `width: "100%"` against that resolves
+  // to `auto`, which shrinks the row to its longest word and leaves every
+  // notification a column of one-word lines, unreadable. The web half
+  // computes its width for the same reason.
+  const room = Math.min(380, Dimensions.get("window").width - spacing.md * 2);
+  for (const bubble of bubbles) {
+    expect(StyleSheet.flatten(bubble.props.style).width).toBe(room);
+  }
 });
 
 test("the action opens today's question and closes the notification", async () => {

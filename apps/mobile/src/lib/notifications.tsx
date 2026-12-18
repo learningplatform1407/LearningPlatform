@@ -25,6 +25,9 @@ import { BellIcon, CloseIcon } from "@/lib/ui/icons";
 // rule as web.
 const LESSON_ROUTE = /^\/learn\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// As wide as a bubble ever gets, the web half's 380px.
+const BUBBLE_MAX_WIDTH = 380;
+
 function actorName(t: Translator["t"], item: AppNotification): string {
   return item.actor?.display_name || t("notifications.someone");
 }
@@ -94,7 +97,7 @@ export function NotificationBell() {
   // The context rather than `useSafeAreaInsets()`, which throws when no
   // provider is mounted (see lib/overlay.tsx).
   const insets = useContext(SafeAreaInsetsContext);
-  const { height } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
   const reading = LESSON_ROUTE.test(usePathname());
   const daily = useDailyQuestionContext();
   const { data: items = [] } = useNotifications();
@@ -133,6 +136,15 @@ export function NotificationBell() {
 
   const showing = (opened ?? popUp) && items.length > 0;
   const top = (insets?.top ?? 0) + spacing.sm;
+  // Worked out rather than written as a percentage -- the web half computes
+  // this too (`w-[min(380px,calc(100vw-48px))]`), and for the same reason.
+  // `corner` aligns its children to its end, so the stack it holds is sized
+  // by its content; a bubble asking for "100%" of that was asking for a share
+  // of a width that was waiting on the answer. Yoga resolved it to `auto`,
+  // the row shrank to its longest word, and each notification arrived as a
+  // column of one-word lines. `corner` is inset by spacing.md on each side,
+  // so that is the room a bubble has.
+  const bubbleWidth = Math.min(BUBBLE_MAX_WIDTH, width - spacing.md * 2);
   return (
     <View style={[styles.corner, { top }]} pointerEvents="box-none">
       <Pressable
@@ -157,7 +169,7 @@ export function NotificationBell() {
 
       {showing && (
         <ScrollView
-          style={{ maxHeight: height - top - 140 }}
+          style={[styles.stackScroll, { maxHeight: height - top - 140 }]}
           contentContainerStyle={styles.stack}
           accessibilityLabel={t("notifications.bell")}
         >
@@ -166,7 +178,8 @@ export function NotificationBell() {
             return (
               <View
                 key={item.id}
-                style={styles.bubble}
+                testID="notification"
+                style={[styles.bubble, { width: bubbleWidth }]}
                 accessibilityRole="alert"
                 accessibilityLiveRegion="polite"
               >
@@ -243,14 +256,18 @@ const useStyles = makeStyles((colors) => ({
     fontWeight: fontWeights.extrabold,
     color: colors.background,
   },
+  // Without this the scroll view takes `corner`'s `alignItems: "flex-end"` as
+  // its own `alignSelf` and shrink-wraps what it holds, leaving the bubbles
+  // inside no width to be a share of.
+  stackScroll: {
+    alignSelf: "stretch",
+  },
   stack: {
     alignItems: "flex-end",
     gap: spacing.xs,
     paddingBottom: spacing.xs,
   },
   bubble: {
-    width: "100%",
-    maxWidth: 380,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
