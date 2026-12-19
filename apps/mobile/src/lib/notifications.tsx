@@ -7,6 +7,7 @@ import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-na
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
 import { getApiClient } from "@/lib/api-client";
+import { BELL_SIZE, BELL_TOP, bellShownAt } from "@/lib/bell-space";
 import { useDailyQuestionContext } from "@/lib/daily-question-overlay";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -20,10 +21,6 @@ import { BellIcon, CloseIcon } from "@/lib/ui/icons";
 
 /** The bell: the mobile half of apps/web/src/components/notifications.tsx,
  * same rules. */
-
-// The lesson reader is a reading surface with its own top notch -- the same
-// rule as web.
-const LESSON_ROUTE = /^\/learn\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // As wide as a bubble ever gets, the web half's 380px.
 const BUBBLE_MAX_WIDTH = 380;
@@ -98,7 +95,7 @@ export function NotificationBell() {
   // provider is mounted (see lib/overlay.tsx).
   const insets = useContext(SafeAreaInsetsContext);
   const { height, width } = useWindowDimensions();
-  const reading = LESSON_ROUTE.test(usePathname());
+  const reading = !bellShownAt(usePathname());
   const daily = useDailyQuestionContext();
   const { data: items = [] } = useNotifications();
   const dismiss = useDismissNotification();
@@ -141,7 +138,7 @@ export function NotificationBell() {
   // nothing, there being no empty state to show -- though its words had been
   // written and translated, and were sitting unused.
   const showing = items.length > 0 ? (opened ?? popUp) : opened === true;
-  const top = (insets?.top ?? 0) + spacing.sm;
+  const top = (insets?.top ?? 0) + BELL_TOP;
   // Worked out rather than written as a percentage -- the web half computes
   // this too (`w-[min(380px,calc(100vw-48px))]`), and for the same reason.
   // `corner` aligns its children to its end, so the stack it holds is sized
@@ -246,9 +243,9 @@ const useStyles = makeStyles((colors) => ({
     gap: spacing.xs,
   },
   bell: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: BELL_SIZE,
+    height: BELL_SIZE,
+    borderRadius: BELL_SIZE / 2,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.background,

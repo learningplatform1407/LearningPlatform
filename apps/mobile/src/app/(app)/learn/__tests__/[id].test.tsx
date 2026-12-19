@@ -219,6 +219,7 @@ beforeEach(() => {
   mockTabParam = undefined;
   mockGetActiveLearningPlan.mockReset().mockResolvedValue({ today: "2026-10-12", plan: null });
   mockSetPlanLessonDone.mockReset();
+  mockGetQuestionBankTree.mockReset().mockResolvedValue({ books: [], uncategorized_lessons: [] });
   mockGetDocument.mockReset();
   mockCreateSignedUrl.mockReset();
   mockListAnnotations.mockReset().mockResolvedValue([]);
@@ -2185,4 +2186,50 @@ test("a lesson in the active plan can be marked studied at its end", async () =>
 
   await waitFor(() => expect(mockSetPlanLessonDone).toHaveBeenCalledWith("p1", "d1", true));
   expect(await screen.findByText("✓ Studied")).toBeTruthy();
+});
+
+test("the end of a lesson links the previous and next lessons in book order", async () => {
+  mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+  const lesson = (id: string, title: string) => ({ id, title, question_count: 0 });
+  mockGetQuestionBankTree.mockResolvedValue({
+    books: [
+      {
+        id: "b1",
+        title: "Book",
+        chapters: [
+          {
+            id: "c1",
+            title: "One",
+            sub_chapters: [{ id: "s1", title: "A", lessons: [lesson("d0", "Before")] }],
+          },
+          {
+            id: "c2",
+            title: "Two",
+            sub_chapters: [
+              { id: "s2", title: "B", lessons: [lesson("d1", "This one"), lesson("d2", "After")] },
+            ],
+          },
+        ],
+      },
+    ],
+    uncategorized_lessons: [],
+  });
+
+  renderScreen();
+
+  fireEvent.press(await screen.findByLabelText("Next lesson: After"));
+  expect(router.push).toHaveBeenCalledWith("/learn/d2");
+  fireEvent.press(screen.getByLabelText("Previous lesson: Before"));
+  expect(router.push).toHaveBeenCalledWith("/learn/d0");
+});
+
+test("a lesson in no book has no previous / next buttons", async () => {
+  mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+
+  renderScreen();
+
+  expect(await screen.findByText("Hello world")).toBeTruthy();
+  await waitFor(() => expect(mockGetQuestionBankTree).toHaveBeenCalled());
+  expect(screen.queryByText("Next lesson")).toBeNull();
+  expect(screen.queryByText("Previous lesson")).toBeNull();
 });

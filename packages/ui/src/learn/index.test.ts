@@ -4,6 +4,7 @@ import {
   ANNOTATION_UNDO_LIMIT,
   clearHighlightRange,
   clearHighlightRects,
+  lessonNeighbours,
   pushAnnotationUndo,
   recreateRequest,
   splitSegmentsAt,
@@ -193,5 +194,44 @@ describe("pushAnnotationUndo", () => {
     expect(stack).toHaveLength(ANNOTATION_UNDO_LIMIT);
     expect(stack.at(-1)?.created[0]?.id).toBe(String(ANNOTATION_UNDO_LIMIT + 9));
     expect(stack[0]?.created[0]?.id).toBe("10");
+  });
+});
+
+describe("lessonNeighbours", () => {
+  const lesson = (id: string) => ({ id, title: `Lesson ${id}`, question_count: 0 });
+  const tree = {
+    books: [
+      {
+        chapters: [
+          {
+            sub_chapters: [{ lessons: [lesson("a1")] }, { lessons: [lesson("a2"), lesson("a3")] }],
+          },
+          { sub_chapters: [{ lessons: [] }, { lessons: [lesson("a4")] }] },
+        ],
+      },
+      { chapters: [{ sub_chapters: [{ lessons: [lesson("b1")] }] }] },
+    ],
+  };
+
+  it("finds the lessons either side within a sub-chapter", () => {
+    expect(lessonNeighbours(tree, "a2")).toEqual({
+      previous: { id: "a1", title: "Lesson a1" },
+      next: { id: "a3", title: "Lesson a3" },
+    });
+  });
+
+  it("crosses into the next chapter, skipping empty sub-chapters", () => {
+    expect(lessonNeighbours(tree, "a3").next).toEqual({ id: "a4", title: "Lesson a4" });
+    expect(lessonNeighbours(tree, "a4").previous).toEqual({ id: "a3", title: "Lesson a3" });
+  });
+
+  it("stops at the ends of the book rather than running into another", () => {
+    expect(lessonNeighbours(tree, "a1").previous).toBeNull();
+    expect(lessonNeighbours(tree, "a4").next).toBeNull();
+    expect(lessonNeighbours(tree, "b1")).toEqual({ previous: null, next: null });
+  });
+
+  it("gives nothing for a lesson the tree doesn't hold", () => {
+    expect(lessonNeighbours(tree, "loose")).toEqual({ previous: null, next: null });
   });
 });

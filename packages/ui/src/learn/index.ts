@@ -234,3 +234,50 @@ export function pushAnnotationUndo<T>(
   if (op.created.length === 0 && op.removed.length === 0) return stack.slice();
   return [...stack.slice(-(ANNOTATION_UNDO_LIMIT - 1)), op];
 }
+
+/** A lesson as the content tree lists it: enough to link to it. */
+export interface LessonLink {
+  id: string;
+  title: string;
+}
+
+/** The parts of the content tree (`getQuestionBankTree()`) that say where a
+ * lesson sits, written out so this package needn't depend on the API's
+ * types. */
+export interface LessonOrderTree {
+  books: {
+    chapters: { sub_chapters: { lessons: LessonLink[] }[] }[];
+  }[];
+}
+
+/**
+ * The lessons either side of `documentId`, in book order -- chapter, then
+ * sub-chapter, then lesson, as the Library lists them -- for the Previous /
+ * Next buttons at the end of a lesson.
+ *
+ * Within the lesson's book and across its chapters: the last lesson of a
+ * chapter leads on to the first of the next, and the book's first and last
+ * lessons have nothing before and after them. A lesson in no book (the
+ * uncategorized ones, which have no order) gets neither.
+ */
+export function lessonNeighbours(
+  tree: LessonOrderTree,
+  documentId: string,
+): { previous: LessonLink | null; next: LessonLink | null } {
+  for (const book of tree.books) {
+    const lessons = book.chapters.flatMap((chapter) =>
+      chapter.sub_chapters.flatMap((subChapter) => subChapter.lessons),
+    );
+    const index = lessons.findIndex((lesson) => lesson.id === documentId);
+    if (index === -1) continue;
+    return {
+      previous: index > 0 ? pick(lessons[index - 1]) : null,
+      next: index < lessons.length - 1 ? pick(lessons[index + 1]) : null,
+    };
+  }
+  return { previous: null, next: null };
+}
+
+function pick(lesson: LessonLink | undefined): LessonLink | null {
+  return lesson ? { id: lesson.id, title: lesson.title } : null;
+}

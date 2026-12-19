@@ -80,6 +80,7 @@ import { NotchTabs } from "@/lib/ui/notch-tabs";
 import { Dot, SegmentedSwitch } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
 import { LessonPlanFooter } from "@/lib/learning-plan";
+import { LessonNav } from "@/lib/lesson-nav";
 
 function ExtractedImage({ path }: { path: string }) {
   const { t } = useI18n();
@@ -2507,7 +2508,12 @@ export default function LectureScreen() {
                 })}
             </>
           )}
-          {activeTab === "lesson" && !canvasReader && <LessonPlanFooter documentId={id} />}
+          {activeTab === "lesson" && !canvasReader && (
+            <>
+              <LessonPlanFooter documentId={id} />
+              <LessonNav documentId={id} />
+            </>
+          )}
         </ScrollView>
 
         <View style={styles.topNotch} pointerEvents="box-none">

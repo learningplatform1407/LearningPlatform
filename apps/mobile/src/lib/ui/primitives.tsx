@@ -9,6 +9,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
+import { BELL_CLEARANCE } from "@/lib/bell-space";
 import { fontSizes, fontWeights, radii, shadows, spacing } from "@/lib/theme";
 import { makeStyles, useThemeColors } from "@/lib/theme-context";
 import { CheckIcon, ChevronDownIcon } from "@/lib/ui/icons";
@@ -262,7 +263,9 @@ export function Chip({
 
 const useStyles = makeStyles((colors) => ({
   header: {
-    paddingTop: 30,
+    // 30 from the top of the screen's content, as the design has it; the
+    // navigator already added BELL_CLEARANCE of that above the scene.
+    paddingTop: Math.max(0, 30 - BELL_CLEARANCE),
     paddingBottom: 6,
   },
   kicker: {
