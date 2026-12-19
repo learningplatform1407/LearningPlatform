@@ -1,9 +1,11 @@
 import { Drawer, DrawerContentScrollView, DrawerItem } from "expo-router/drawer";
 import { Tabs } from "expo-router/tabs";
+import { usePathname } from "expo-router";
 import { APP_NAME } from "@lp/ui";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { bellClearance } from "@/lib/bell-space";
 import { usePendingChallengeCount } from "@/lib/challenges";
 import { DailyQuestionProvider } from "@/lib/daily-question-overlay";
 import { useI18n } from "@/lib/i18n";
@@ -240,6 +242,12 @@ function AppNavigator() {
       : t("nav.exams");
   const colors = useThemeColors();
   const isTablet = useIsTablet();
+  // Every screen starts below the bell in the top-right corner, so nothing
+  // a screen puts in its own top corner ends up under it (lib/bell-space.ts).
+  const sceneStyle = {
+    backgroundColor: colors.background,
+    paddingTop: bellClearance(usePathname()),
+  };
   // Not persisted, as on web: the sidebar opens expanded every launch. A
   // remembered rail is a menu that has gone missing to anyone who does not
   // recall collapsing it.
@@ -266,7 +274,7 @@ function AppNavigator() {
             backgroundColor: colors.background,
             borderRightColor: colors.border,
           },
-          sceneStyle: { backgroundColor: colors.background },
+          sceneStyle,
         }}
       >
         {/* Answers `/` and redirects to Learn; AppDrawerContent filters it
@@ -292,7 +300,7 @@ function AppNavigator() {
       tabBar={(props) => <NotchTabBar {...props} />}
       screenOptions={{
         headerShown: false,
-        sceneStyle: { backgroundColor: colors.background },
+        sceneStyle,
       }}
     >
       {/* Answers `/` and redirects to Learn — not a tab of its own. */}

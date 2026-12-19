@@ -232,7 +232,7 @@ beforeEach(() => {
   updateNotebookEntry.mockReset();
   deleteNotebookEntry.mockReset();
   listDocuments.mockReset().mockResolvedValue([]);
-  getQuestionBankTree.mockReset();
+  getQuestionBankTree.mockReset().mockResolvedValue({ books: [], uncategorized_lessons: [] });
   getMe.mockReset().mockResolvedValue({ id: "u1", email: "l@example.com", role: "user" });
   listClozeCards.mockReset().mockResolvedValue([]);
   markClozeCard.mockReset().mockResolvedValue({});
@@ -1947,6 +1947,61 @@ describe("LecturePage", () => {
     expect(
       screen.queryByRole("complementary", { name: "Notebook and AI chat" }),
     ).not.toBeInTheDocument();
+  });
+
+  test("the end of a lesson links the previous and next lessons in book order", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    const lesson = (id: string, title: string) => ({ id, title, question_count: 0 });
+    getQuestionBankTree.mockResolvedValue({
+      books: [
+        {
+          id: "b1",
+          title: "Book",
+          chapters: [
+            {
+              id: "c1",
+              title: "One",
+              sub_chapters: [{ id: "s1", title: "A", lessons: [lesson("d0", "Before")] }],
+            },
+            {
+              id: "c2",
+              title: "Two",
+              sub_chapters: [
+                {
+                  id: "s2",
+                  title: "B",
+                  lessons: [lesson("d1", "This one"), lesson("d2", "After")],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      uncategorized_lessons: [],
+    });
+
+    renderPage();
+    const nav = await screen.findByRole("navigation", {
+      name: "Lessons before and after this one",
+    });
+    expect(within(nav).getByRole("link", { name: /Previous lesson\s*Before/ })).toHaveAttribute(
+      "href",
+      "/learn/d0",
+    );
+    expect(within(nav).getByRole("link", { name: /Next lesson\s*→\s*After/ })).toHaveAttribute(
+      "href",
+      "/learn/d2",
+    );
+  });
+
+  test("a lesson in no book has no previous / next buttons", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    renderPage();
+    await screen.findByText(para("Hello world"));
+    await waitFor(() => expect(getQuestionBankTree).toHaveBeenCalled());
+    expect(
+      screen.queryByRole("navigation", { name: "Lessons before and after this one" }),
+    ).toBeNull();
   });
 
   test("the table of contents shows the whole chapter, with this lesson's headings under it", async () => {

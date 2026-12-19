@@ -38,6 +38,7 @@ import {
   type SwatchIndex,
   type TextScale,
 } from "./lesson-tools";
+import { LessonNav } from "./lesson-nav";
 import { LESSON_TABS, LessonMobileDots, LessonTopNotch } from "./lesson-top-notch";
 import { PdfLessonView, type PdfLessonHandle, type PdfOutlineItem } from "./pdf-lesson-view";
 import { QuizzesTab } from "./quizzes-tab";
@@ -772,7 +773,12 @@ export default function LecturePage() {
               )}
             </>
           )}
-          {activeTab === "lesson" && <LessonPlanFooter documentId={params.id} />}
+          {activeTab === "lesson" && (
+            <>
+              <LessonPlanFooter documentId={params.id} />
+              <LessonNav documentId={params.id} />
+            </>
+          )}
         </div>
       </main>
 
