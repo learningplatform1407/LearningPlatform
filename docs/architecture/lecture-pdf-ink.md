@@ -191,127 +191,44 @@ no way to turn them off. Web used to have a toggle in the tool notch (`M`), off
 by default, on the reasoning that it was a reader's preference rather than a
 property of the PDF. It went because the thing it protected readers from —
 margins costing the page a quarter of its width — is no longer true on web:
-**the margins now hang in the gutter beside the reading column, and the page
+**the margins now take the whole screen beside the reading column, and the page
 keeps the size it has without them.** A toggle that costs nothing to leave on
 is a button that only ever asks a question. §6.2.1 is why mobile never had one.
 
-**Web sizes its margins from the window, not from the page.** The tool notch is
-a fixed 42px strip down the left edge, and the left margin begins 10px clear of
-it; the right margin mirrors it, which works because the reading column is
-centred, so the room beside it is the same on both sides. The margin therefore
-grows with the window — nothing at 1024px, 128px at 1280px, 208px at 1440px —
-and stops at `MARGIN_FRACTION` of the page, which it reaches around 1484px.
+**On web the canvas is the width of the screen.** The page keeps the reading
+column's size, and the margins take every pixel between it and the window's
+edges — 52px each at 1024px, 180px at 1280px, 500px at 1920px, 820px at 2560px.
+The reading column is centred, so the room beside it is the same on both sides,
+which is what lets one measurement size both margins and land the canvas exactly
+on the window: page + both margins is the content width at every window size
+from 320px up, so filling the screen costs no horizontal scrollbar at 100%.
 
-**And it is measured against wherever the notch currently is.** The notch slides
-`TOC_WIDTH` right when the contents drawer opens, so the left margin gives way
-to it and the right mirrors the retreat: 230px becomes 168px at 1920px, and
-below about 1600px there is no room left between a 280px drawer, the notch and
-the page, so the margins go to nothing until the drawer closes.
+**Nothing is held back for the chrome.** The tool notch, the contents drawer,
+the side panel and the rest are all `fixed`, at z-indices from 52 to 75, while
+the pages take no stacking level at all — so the menus open _over_ the canvas
+instead of beside it. Two earlier versions tried to reserve room for them: first
+against the notch's resting position, then against wherever the notch currently
+was, which shrank both margins to nothing on a 1440px screen whenever the
+contents drawer opened. Both were trying to keep the canvas out of the chrome's
+way, which is the wrong way round — the chrome floats, the canvas does not.
 
-The first version froze the measurement at the notch's resting position, on the
-theory that resizing the margins would disturb the ink in them. It does not —
-the ink layer's viewBox and the row it draws into scale together, so a stroke
-sits at `marginWidth + x · pageWidth` whatever the margin is, and a narrower
-margin shows less of itself rather than moving what it holds. What the frozen
-position did cause was the drawer opening across the first ten pixels or so of
-the left margin, hiding ink written there. The page never moves either way: the
-row is centred in a box that is the column plus both margins, so the page's left
-edge stays on the column's whatever the margins do.
+**It is uncapped, and that has a cost.** An `x` is stored as a fraction of the
+**page**, so a margin wider than the page reaches past `-1`: at 3440px each
+margin is 1260px against a 920px page, an `x` of `-1.37`. Ink written out there
+is not shown on a narrower window, nor on mobile, whose margin stops at
+`MARGIN_FRACTION`. It is **clipped, not moved** — the ink layer's viewBox and the
+row it draws into scale together, so a stroke sits at `marginWidth + x ·
+pageWidth` whatever the margin is, and it reappears on a window wide enough to
+show it. A cap is what would leave blank gutter beside a canvas asked to fill
+the window, so there isn't one; `MARGIN_FRACTION` now bounds mobile alone.
 
-The cap is not tidiness. An `x` is stored as a fraction of the **page**, so an
-uncapped margin would be 49% of the page at 1920px and 83% at 2560px, and a
-note written out at `-0.8` would fall outside the margin on every narrower
-screen and far off the page on mobile, which stops at `MARGIN_FRACTION`. Both
-platforms capping at the same fraction is what keeps "the same place on either
-platform" true. Past that width the surplus stays empty gutter.
+The page never moves through any of this. The row is centred in a box that is
+the column plus both margins, so the page's left edge stays on the column's
+whatever the margins do.
 
-Mobile still divides its column, because it has no gutter to put a margin in
-and no tool notch to measure against; a phone page permanently wider than the
-screen would mean panning sideways just to read. So the two platforms share the
-_ceiling_ on the fraction rather than the fraction itself.
-
-**The page remains the coordinate system.** A margin is 25% of the page's
-width, and ink in the left one lands at an `x` between `-0.25` and `0`, in the
-right one between `1` and `1.25`. `y` stays in `[0, 1]`, because the margins
-are exactly as tall as the page. That single decision is what makes the
-feature cheap:
-
-- Every stroke drawn before margins existed renders exactly where it did.
-  Nothing migrates, and no stored array is rewritten on load.
-- A note written beside the text on the phone appears in the same place on the
-  web, since both platforms use the same fraction and the same units.
-- The eraser, the undo stack and the save payload need no changes at all — a
-  margin stroke is a stroke.
-- The backend needed no change either: `StrokePoint.x` was never bounded (only
-  **highlights** are clamped to `[0, 1]`, in `app/ink/schemas.py`, and they
-  stay that way because they anchor to words on the page).
-
-The page shrinks to make room rather than the column growing, so turning
-margins on at 100% zoom never introduces a sideways scroll. The margins are
-rounded to whole pixels first and the page takes the remainder, so the three
-add up to exactly the width available — rounding the page instead left it a
-fraction of a pixel too wide, which is a scrollbar. The clients derive the
-margin's size in page units from that rounded pixel width rather than from the
-nominal 25%, so a point on the page maps to the coordinate it always had.
-
-**The rounding happens once, at fit-width, and zoom scales the result.** Both
-readers divide the column's own width and then multiply page, margins and gap
-by the zoom, rather than re-dividing the zoomed width at each step. Web used to
-do the latter, which left the column only _nearly_ proportional: a 900px column
-gives a 449px page at 75% against 600px at 100%, 1.3px more than the ratio, and
-twenty pages of that is a 37px error in any scroll offset scaled by the ratio —
-which is exactly what §6.2.3 scales. It also moved `marginFraction` slightly
-per zoom level, so the same stored `x` landed in a slightly different place
-depending on how far the reader had zoomed in.
-
-**One definition, not two.** The fraction and the page/margin division live in
-`packages/ui/src/learn/pdf-layout.ts` (`MARGIN_FRACTION`, `pdfPageLayout`), which
-both readers import. They used to be a literal in each client with a comment
-saying it mirrored the other — a promise nothing enforced, and one the
-compiler cannot keep. Since the fraction is what a stored `x` is read back
-against, the two drifting apart would not misalign a layout so much as move
-every margin note on one platform relative to the page it was written beside.
-Widening the margins was a one-line change because of it.
-
-What stays on the page: highlights (word-anchored), quiz-source paint, the
-heading flash, and the press-and-hold mark gesture, which measures touches
-against the page's own width. What spans the margins: the ink layer and the
-pointer surface that draws into it.
-
-The ink layer spans the margins but still sits **inside** `.book-page`, the
-element carrying dark mode's `invert(.9) hue-rotate(180deg)` (design.md §13),
-so page and ink invert as one unit as they always did. Widening that layer
-without moving the filter with it left ink its drawn colour over a page that
-had flipped — graphite on a now-dark page. The margin tints are deliberately
-left outside the filter: they are theme colours that already follow the
-theme, and inverting them a second time would undo that. Mobile is unaffected
-either way, since React Native has no equivalent filter and never inverted
-pages. Margin strips are tinted only while the
-pen or the eraser is in hand — a faint panel beside every page of a 400-page
-book is noise, but at the moment the pen comes out it is the only thing that
-says "you can write here".
-
-**Turning margins off (web) hides their ink, it never deletes it.** Both ink
-layers clip to the page and its margins, so with the margins gone that box is
-only the page and a stroke beside it falls outside. The same clip is what
-keeps ink drawn past mobile's margins — nothing does today, since both
-platforms use the same fraction — out of the gutter beside the page. The strokes stay in
-`lesson_page_ink.strokes` and every later edit still saves them, because both
-clients build a save from the full stored array rather than from what is on
-screen; turning margins back on brings them back exactly where they were. The
-web layer had to stop being `overflow-visible` for this — it was letting
-margin ink paint into the gutter beside the page instead of disappearing with
-the margins it was drawn in. Nor can new margin ink be made while they are
-off: the pointer's x is clamped to the margins that exist, which is none.
-
-One thing the margins did **not** cause, found while testing them: with the
-pen in hand the mobile tool notch holds fourteen buttons, which at 34pt
-apiece ran from 30% down the screen to past the bottom of it -- and the
-bottom tab bar sits over that, so the last of them (the rule and `Aa`) could
-be neither seen nor tapped. It is now capped at 58% of the screen and
-scrolls, which with the 30% offset always leaves room below for the tab bar
-and the safe area. Latent since the notch gained the pen's nib sizes; the
-margins only made it somewhere people linger.
+Mobile still divides its column, because it has no screen to spare and no
+floating chrome to hide under; a phone page permanently wider than the screen
+would mean panning sideways just to read.
 
 #### 6.2.1 Why mobile has no toggle
 

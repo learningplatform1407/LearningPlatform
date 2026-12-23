@@ -704,7 +704,6 @@ export default function LecturePage() {
               pageCount={readyLecturePdf.page_count}
               tool={tool}
               zoom={zoom}
-              tocOpen={tocOpen}
               onUndoChange={setPdfCanUndo}
               onOutline={handleOutline}
               sourceQuotes={seeInLesson?.quotes ?? null}
