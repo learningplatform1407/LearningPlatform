@@ -25,8 +25,6 @@ function submitForm(container: HTMLElement) {
 const getMe = vi.fn();
 const listChapters = vi.fn();
 const createChapter = vi.fn();
-const listSubChapters = vi.fn();
-const createSubChapter = vi.fn();
 const listDocuments = vi.fn();
 const requestDocumentUploadUrl = vi.fn();
 const createDocument = vi.fn();
@@ -42,8 +40,6 @@ vi.mock("@/lib/api-client.browser", () => ({
     getMe,
     listChapters,
     createChapter,
-    listSubChapters,
-    createSubChapter,
     listDocuments,
     requestDocumentUploadUrl,
     createDocument,
@@ -82,7 +78,7 @@ function renderPage() {
 const STUDENT_ME = { id: "u1", role: "student" };
 const ADMIN_ME = { id: "u1", role: "admin" };
 const CHAPTERS = [
-  { id: "c1", book_id: "b1", title: "Intro to Systems", order_index: 0, sub_chapter_count: 1 },
+  { id: "c1", book_id: "b1", title: "Intro to Systems", order_index: 0, lesson_count: 1 },
 ];
 
 const EMPTY_TREE = {
@@ -102,8 +98,6 @@ beforeEach(() => {
   getMe.mockReset();
   listChapters.mockReset().mockResolvedValue(CHAPTERS);
   createChapter.mockReset();
-  listSubChapters.mockReset().mockResolvedValue([]);
-  createSubChapter.mockReset();
   listDocuments.mockReset().mockResolvedValue([]);
   requestDocumentUploadUrl.mockReset();
   createDocument.mockReset();
@@ -130,7 +124,7 @@ describe("AdminBookPage", () => {
       book_id: "b1",
       title: "New Chapter",
       order_index: 1,
-      sub_chapter_count: 0,
+      lesson_count: 0,
     });
 
     renderPage();
@@ -143,33 +137,8 @@ describe("AdminBookPage", () => {
     await waitFor(() => expect(createChapter).toHaveBeenCalledWith("b1", { title: "New Chapter" }));
   });
 
-  test("an admin can create a new sub-chapter inside an expanded chapter", async () => {
+  test("uploading a lesson inside an expanded chapter tags it with chapter_id", async () => {
     getMe.mockResolvedValue(ADMIN_ME);
-    createSubChapter.mockResolvedValue({
-      id: "sc2",
-      chapter_id: "c1",
-      title: "Sub B",
-      order_index: 1,
-      lesson_count: 0,
-    });
-
-    renderPage();
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    const heading = await screen.findByText("New sub-chapter");
-    const form = within(heading.closest("form")!);
-    await user.type(form.getByLabelText("Title"), "Sub B");
-    fireEvent.submit(form.getByLabelText("Title").closest("form")!);
-
-    await waitFor(() => expect(createSubChapter).toHaveBeenCalledWith("c1", { title: "Sub B" }));
-  });
-
-  test("uploading a lesson inside an expanded sub-chapter tags it with sub_chapter_id", async () => {
-    getMe.mockResolvedValue(ADMIN_ME);
-    listSubChapters.mockResolvedValue([
-      { id: "sc1", chapter_id: "c1", title: "Sub A", order_index: 0, lesson_count: 1 },
-    ]);
     requestDocumentUploadUrl.mockResolvedValue({ storage_path: "abc.pdf", token: "tok" });
     uploadToSignedUrl.mockResolvedValue({ data: {}, error: null });
     createDocument.mockResolvedValue({ id: "d1", title: "New Lesson" });
@@ -178,7 +147,6 @@ describe("AdminBookPage", () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    await user.click(await screen.findByRole("button", { name: /Sub A/ }));
     const heading = await screen.findByText("Upload a new lesson");
     const form = within(heading.closest("form")!);
     await user.type(form.getByLabelText("Title"), "New Lesson");
@@ -190,16 +158,13 @@ describe("AdminBookPage", () => {
     await waitFor(() => expect(createDocument).toHaveBeenCalledTimes(1));
     const createCall = createDocument.mock.calls[0]![0];
     expect(createCall.title).toBe("New Lesson");
-    expect(createCall.sub_chapter_id).toBe("sc1");
+    expect(createCall.chapter_id).toBe("c1");
     expect(typeof createCall.checksum).toBe("string");
     expect(createCall.checksum.length).toBe(64);
   });
 
   test("an admin can replace an existing lesson's lecture text", async () => {
     getMe.mockResolvedValue(ADMIN_ME);
-    listSubChapters.mockResolvedValue([
-      { id: "sc1", chapter_id: "c1", title: "Sub A", order_index: 0, lesson_count: 1 },
-    ]);
     listDocuments.mockResolvedValue([
       { id: "d1", title: "Existing Lesson", created_at: "2026-01-01", status: "ready" },
     ]);
@@ -211,7 +176,6 @@ describe("AdminBookPage", () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    await user.click(await screen.findByRole("button", { name: /Sub A/ }));
     await screen.findByText("Existing Lesson");
 
     const textInput = screen.getByLabelText("Lecture text PDF");
@@ -224,9 +188,6 @@ describe("AdminBookPage", () => {
 
   test("replacing a lesson's lecture PDF requires a second confirmation before calling the API", async () => {
     getMe.mockResolvedValue(ADMIN_ME);
-    listSubChapters.mockResolvedValue([
-      { id: "sc1", chapter_id: "c1", title: "Sub A", order_index: 0, lesson_count: 1 },
-    ]);
     listDocuments.mockResolvedValue([
       { id: "d1", title: "Existing Lesson", created_at: "2026-01-01", status: "ready" },
     ]);
@@ -242,7 +203,6 @@ describe("AdminBookPage", () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    await user.click(await screen.findByRole("button", { name: /Sub A/ }));
     await screen.findByText("Existing Lesson");
 
     const pdfInput = screen.getByLabelText("Lecture PDF");
@@ -260,9 +220,6 @@ describe("AdminBookPage", () => {
 
   test("shows an error if the storage upload fails", async () => {
     getMe.mockResolvedValue(ADMIN_ME);
-    listSubChapters.mockResolvedValue([
-      { id: "sc1", chapter_id: "c1", title: "Sub A", order_index: 0, lesson_count: 1 },
-    ]);
     requestDocumentUploadUrl.mockResolvedValue({ storage_path: "abc.pdf", token: "tok" });
     uploadToSignedUrl.mockResolvedValue({ data: null, error: new Error("network blip") });
 
@@ -270,7 +227,6 @@ describe("AdminBookPage", () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    await user.click(await screen.findByRole("button", { name: /Sub A/ }));
     const heading = await screen.findByText("Upload a new lesson");
     const form = within(heading.closest("form")!);
     await user.type(form.getByLabelText("Title"), "New Lesson");
@@ -286,15 +242,11 @@ describe("AdminBookPage", () => {
 
   test("rejects a non-PDF file before calling the API", async () => {
     getMe.mockResolvedValue(ADMIN_ME);
-    listSubChapters.mockResolvedValue([
-      { id: "sc1", chapter_id: "c1", title: "Sub A", order_index: 0, lesson_count: 1 },
-    ]);
 
     renderPage();
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    await user.click(await screen.findByRole("button", { name: /Sub A/ }));
     const heading = await screen.findByText("Upload a new lesson");
     const form = within(heading.closest("form")!);
     await user.type(form.getByLabelText("Title"), "New Lesson");
@@ -314,7 +266,7 @@ describe("AdminBookPage (Uncategorized)", () => {
     mockBookId = "uncategorized";
   });
 
-  test("uploads a loose lesson without a sub_chapter_id", async () => {
+  test("uploads a loose lesson without a chapter_id", async () => {
     getMe.mockResolvedValue(ADMIN_ME);
     listDocuments.mockResolvedValue([
       { id: "d1", title: "Loose lesson", created_at: "2026-01-01", status: "ready" },
@@ -337,6 +289,6 @@ describe("AdminBookPage (Uncategorized)", () => {
     submitForm(screen.getByLabelText("PDF file"));
 
     await waitFor(() => expect(createDocument).toHaveBeenCalledTimes(1));
-    expect(createDocument.mock.calls[0]![0].sub_chapter_id).toBeUndefined();
+    expect(createDocument.mock.calls[0]![0].chapter_id).toBeUndefined();
   });
 });

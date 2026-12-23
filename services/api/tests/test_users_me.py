@@ -15,7 +15,6 @@ from app.documents.models import Document
 from app.main import app
 from app.questions.models import Question
 from app.quizzes.models import QuizSession
-from app.sub_chapters.models import SubChapter
 from app.users.models import AccountSettings, Profile
 from app.users.service import get_or_create_profile
 
@@ -163,23 +162,20 @@ def _make_question(
     return question
 
 
-def _make_chapter(db: Session, created_by: uuid.UUID) -> tuple[Chapter, SubChapter]:
+def _make_chapter(db: Session, created_by: uuid.UUID) -> Chapter:
     book = Book(title="Book", created_by=created_by)
     db.add(book)
     db.flush()
     chapter = Chapter(book_id=book.id, title="Chapter", created_by=created_by)
     db.add(chapter)
-    db.flush()
-    sub_chapter = SubChapter(chapter_id=chapter.id, title="Sub", created_by=created_by)
-    db.add(sub_chapter)
     db.commit()
-    return chapter, sub_chapter
+    return chapter
 
 
 def _make_lesson(
-    db: Session, created_by: uuid.UUID, *, sub_chapter_id: uuid.UUID | None = None
+    db: Session, created_by: uuid.UUID, *, chapter_id: uuid.UUID | None = None
 ) -> Document:
-    document = Document(title="Lesson", created_by=created_by, sub_chapter_id=sub_chapter_id)
+    document = Document(title="Lesson", created_by=created_by, chapter_id=chapter_id)
     db.add(document)
     db.commit()
     return document
@@ -273,13 +269,9 @@ def test_my_stats_lesson_completion_matches_bank_tree_rollup(
     authed_client: TestClient, db_session: Session, authenticated_user: AuthenticatedUser
 ) -> None:
     authed_client.get("/v1/me")
-    _, sub_chapter = _make_chapter(db_session, authenticated_user.id)
-    completed_lesson = _make_lesson(
-        db_session, authenticated_user.id, sub_chapter_id=sub_chapter.id
-    )
-    incomplete_lesson = _make_lesson(
-        db_session, authenticated_user.id, sub_chapter_id=sub_chapter.id
-    )
+    chapter = _make_chapter(db_session, authenticated_user.id)
+    completed_lesson = _make_lesson(db_session, authenticated_user.id, chapter_id=chapter.id)
+    incomplete_lesson = _make_lesson(db_session, authenticated_user.id, chapter_id=chapter.id)
     good_question = _make_question(
         db_session, authenticated_user.id, document_id=completed_lesson.id
     )

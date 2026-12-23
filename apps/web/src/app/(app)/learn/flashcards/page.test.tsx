@@ -73,15 +73,7 @@ describe("FlashcardsPage", () => {
               title: "Chapter 1",
               due_count: 2,
               new_count: 0,
-              sub_chapters: [
-                {
-                  id: "s1",
-                  title: "Sub 1",
-                  due_count: 2,
-                  new_count: 0,
-                  lessons: [lesson({ due_count: 2 })],
-                },
-              ],
+              lessons: [lesson({ due_count: 2 })],
             },
           ],
         },
@@ -94,7 +86,6 @@ describe("FlashcardsPage", () => {
 
     await user.click(await screen.findByRole("button", { name: /Book 1/ }));
     await user.click(screen.getByRole("button", { name: /Chapter 1/ }));
-    await user.click(screen.getByRole("button", { name: /Sub 1/ }));
 
     expect(screen.getByRole("link", { name: /Lesson 1/ })).toBeInTheDocument();
     // One eager fetch — the counts require walking every lesson anyway.

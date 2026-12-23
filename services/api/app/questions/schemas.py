@@ -29,6 +29,9 @@ class QuestionResponse(BaseModel):
     rationales: dict[str, str]
     explanation: str | None
     source_quotes: list[str]
+    # Where in the lesson the answer comes from (app/sections). Derived from
+    # the quotes, so it is never part of a create or update request.
+    section_id: UUID | None = None
     difficulty: Literal["easy", "medium", "hard"]
     status: Literal["draft", "published", "archived"]
     created_by: UUID
@@ -104,6 +107,8 @@ class QuestionRevealResponse(BaseModel):
     # The lesson sentences behind the options, for "See in lesson". Safe
     # here: a reveal only exists once the question has been answered.
     source_quotes: list[str] = Field(default_factory=list)
+    # The section those quotes sit in -- which part of the lesson to go back to.
+    section_id: UUID | None = None
 
 
 class BankAnswerRequest(BaseModel):

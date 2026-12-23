@@ -16,7 +16,7 @@ const PLAN_ERROR_CODES = [
   "plan_too_long",
   "start_in_past",
   "end_before_start",
-  "invalid_sub_chapters",
+  "invalid_chapters",
   "book_not_found",
 ] as const;
 

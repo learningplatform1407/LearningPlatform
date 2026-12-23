@@ -14,8 +14,11 @@ class Document(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     title: Mapped[str] = mapped_column(String)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
-    sub_chapter_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("sub_chapters.id", ondelete="SET NULL"), default=None
+    # The chapter the lesson belongs to; None is the Uncategorized bucket.
+    # SET NULL rather than CASCADE: a lesson carries everything learners
+    # attached to it, so losing its chapter detaches it instead of wiping it.
+    chapter_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("chapters.id", ondelete="SET NULL"), default=None
     )
     order_index: Mapped[int] = mapped_column(Integer, default=0)
     current_version_id: Mapped[uuid.UUID | None] = mapped_column(

@@ -9,7 +9,7 @@ function formatPercent(rate: number | null): string {
 
 /**
  * A compact success/failure/pending/average-score line for one bank node
- * (lesson, sub-chapter, chapter, book, the uncategorized bucket, the
+ * (lesson, chapter, book, the uncategorized bucket, the
  * unassigned bucket, or the whole tree). Renders nothing for an empty node —
  * a rate over zero questions is not a stat, it's a divide-by-zero waiting to
  * happen, which is exactly why computeBankStatsRates returns null there.

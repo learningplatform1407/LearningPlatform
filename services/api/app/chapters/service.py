@@ -7,7 +7,7 @@ from app.books.models import Book
 from app.chapters.models import Chapter
 from app.chapters.schemas import ChapterCreateRequest
 from app.common.errors import ApiError
-from app.sub_chapters.models import SubChapter
+from app.documents.models import Document
 
 
 def _ensure_book_exists(db: Session, book_id: uuid.UUID) -> None:
@@ -18,14 +18,14 @@ def _ensure_book_exists(db: Session, book_id: uuid.UUID) -> None:
 def list_chapters(db: Session, book_id: uuid.UUID) -> list[tuple[Chapter, int]]:
     _ensure_book_exists(db, book_id)
 
-    sub_chapter_counts = (
-        select(SubChapter.chapter_id, func.count(SubChapter.id).label("count"))
-        .group_by(SubChapter.chapter_id)
+    lesson_counts = (
+        select(Document.chapter_id, func.count(Document.id).label("count"))
+        .group_by(Document.chapter_id)
         .subquery()
     )
     rows = db.execute(
-        select(Chapter, func.coalesce(sub_chapter_counts.c.count, 0))
-        .outerjoin(sub_chapter_counts, sub_chapter_counts.c.chapter_id == Chapter.id)
+        select(Chapter, func.coalesce(lesson_counts.c.count, 0))
+        .outerjoin(lesson_counts, lesson_counts.c.chapter_id == Chapter.id)
         .where(Chapter.book_id == book_id)
         .order_by(Chapter.order_index)
     ).all()

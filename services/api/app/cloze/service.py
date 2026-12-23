@@ -12,7 +12,6 @@ from app.cloze.schemas import (
     ReviewSummaryChapter,
     ReviewSummaryLesson,
     ReviewSummaryResponse,
-    ReviewSummarySubChapter,
 )
 from app.common.errors import ApiError
 from app.common.hierarchy import load_content_tree
@@ -197,23 +196,13 @@ def get_review_summary(db: Session, user_id: uuid.UUID) -> ReviewSummaryResponse
     for book_node in tree.books:
         chapters = []
         for chapter_node in book_node.chapters:
-            sub_chapters = []
-            for sub_node in chapter_node.sub_chapters:
-                lessons = [_lesson_summary(db, doc, user_id) for doc in sub_node.documents]
-                sub_chapters.append(
-                    ReviewSummarySubChapter(
-                        id=sub_node.sub_chapter.id,
-                        title=sub_node.sub_chapter.title,
-                        due_count=sum(lesson.due_count for lesson in lessons),
-                        lessons=lessons,
-                    )
-                )
+            lessons = [_lesson_summary(db, doc, user_id) for doc in chapter_node.documents]
             chapters.append(
                 ReviewSummaryChapter(
                     id=chapter_node.chapter.id,
                     title=chapter_node.chapter.title,
-                    due_count=sum(sc.due_count for sc in sub_chapters),
-                    sub_chapters=sub_chapters,
+                    due_count=sum(lesson.due_count for lesson in lessons),
+                    lessons=lessons,
                 )
             )
         books.append(

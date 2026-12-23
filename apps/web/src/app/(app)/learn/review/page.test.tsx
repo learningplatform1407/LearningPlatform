@@ -37,14 +37,7 @@ describe("ReviewSummaryPage", () => {
               id: "c1",
               title: "Chapter 1",
               due_count: 3,
-              sub_chapters: [
-                {
-                  id: "sc1",
-                  title: "Sub 1.1",
-                  due_count: 3,
-                  lessons: [{ id: "d1", title: "Lesson A", due_count: 3 }],
-                },
-              ],
+              lessons: [{ id: "d1", title: "Lesson A", due_count: 3 }],
             },
           ],
         },
@@ -76,14 +69,7 @@ describe("ReviewSummaryPage", () => {
               id: "c1",
               title: "Chapter 1",
               due_count: 3,
-              sub_chapters: [
-                {
-                  id: "sc1",
-                  title: "Sub 1.1",
-                  due_count: 3,
-                  lessons: [{ id: "d1", title: "Lesson A", due_count: 3 }],
-                },
-              ],
+              lessons: [{ id: "d1", title: "Lesson A", due_count: 3 }],
             },
           ],
         },
@@ -98,9 +84,6 @@ describe("ReviewSummaryPage", () => {
     expect(await screen.findByText("Chapter 1")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Chapter 1/ }));
-    expect(await screen.findByText("Sub 1.1")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Sub 1.1/ }));
     expect(await screen.findByText("Lesson A")).toBeInTheDocument();
     expect(screen.getAllByText("3 due").length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: /Lesson A/ })).toHaveAttribute(

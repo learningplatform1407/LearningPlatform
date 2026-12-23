@@ -200,7 +200,7 @@ def test_todays_plan_and_a_replan(
         "/v1/learning-plans",
         json={
             "book_ids": [str(library.book.id)],
-            "sub_chapter_ids": [str(library.sub_a.id), str(library.sub_b.id)],
+            "chapter_ids": [str(library.chapter_a.id), str(library.chapter_b.id)],
             "start_date": TODAY.isoformat(),
             "end_date": (TODAY + timedelta(days=4)).isoformat(),
             "weekdays": WEEKDAYS,

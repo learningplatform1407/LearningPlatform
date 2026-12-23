@@ -9,7 +9,7 @@ export const admin = {
   tools: {
     library: "Books, chapters and lectures",
     libraryDescription:
-      "Create books, chapters and sub-chapters, and upload lecture PDFs — browse the same tree learners see, with the admin forms included.",
+      "Create books and chapters, and upload lecture PDFs — browse the same tree learners see, with the admin forms included.",
     questions: "Import questions",
     questionsDescription:
       "Bulk JSON import with a dry-run preview. Idempotent on external_id, so re-importing updates rather than duplicating.",

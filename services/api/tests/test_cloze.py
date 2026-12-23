@@ -20,7 +20,6 @@ from app.srs.scheduler import (
     compute_next_state,
     preview_intervals,
 )
-from app.sub_chapters.models import SubChapter
 from app.users.models import AccountSettings, Profile
 
 # --- compute_next_state (pure SM-2 scheduler) ------------------------------
@@ -359,10 +358,10 @@ def _create_ready_document(
     owner_id: uuid.UUID,
     title: str,
     text: str,
-    sub_chapter_id: uuid.UUID | None,
+    chapter_id: uuid.UUID | None,
     mark: list[str] | None = None,
 ) -> uuid.UUID:
-    document = Document(title=title, created_by=owner_id, sub_chapter_id=sub_chapter_id)
+    document = Document(title=title, created_by=owner_id, chapter_id=chapter_id)
     db_session.add(document)
     db_session.flush()
 
@@ -401,11 +400,6 @@ def test_review_summary_rolls_up_due_counts_through_the_hierarchy(
     chapter1 = Chapter(book_id=book.id, title="Chapter 1", created_by=owner_id)
     chapter2 = Chapter(book_id=book.id, title="Chapter 2", created_by=owner_id)
     db_session.add_all([chapter1, chapter2])
-    db_session.flush()
-
-    sub1 = SubChapter(chapter_id=chapter1.id, title="Sub 1.1", created_by=owner_id)
-    sub2 = SubChapter(chapter_id=chapter2.id, title="Sub 2.1", created_by=owner_id)
-    db_session.add_all([sub1, sub2])
     db_session.commit()
 
     lesson_a_id = _create_ready_document(
@@ -413,7 +407,7 @@ def test_review_summary_rolls_up_due_counts_through_the_hierarchy(
         owner_id,
         "Lesson A",
         READY_PARAGRAPH,
-        sub1.id,
+        chapter1.id,
         ["mitochondria", "produces"],
     )
     # Lesson B is never visited before the summary call below: the summary
@@ -424,7 +418,7 @@ def test_review_summary_rolls_up_due_counts_through_the_hierarchy(
         owner_id,
         "Lesson B",
         "An alternative approach requires careful validation testing.",
-        sub2.id,
+        chapter2.id,
         ["alternative", "validation"],
     )
     uncategorized_id = _create_ready_document(
@@ -449,14 +443,13 @@ def test_review_summary_rolls_up_due_counts_through_the_hierarchy(
     assert chapters_by_title["Chapter 1"]["due_count"] == 2
     assert chapters_by_title["Chapter 2"]["due_count"] == 2
 
-    sub1_body = chapters_by_title["Chapter 1"]["sub_chapters"][0]
-    assert sub1_body["due_count"] == 2
-    assert [lesson["id"] for lesson in sub1_body["lessons"]] == [str(lesson_a_id)]
-    assert sub1_body["lessons"][0]["due_count"] == 2
+    chapter1_body = chapters_by_title["Chapter 1"]
+    assert [lesson["id"] for lesson in chapter1_body["lessons"]] == [str(lesson_a_id)]
+    assert chapter1_body["lessons"][0]["due_count"] == 2
 
-    sub2_body = chapters_by_title["Chapter 2"]["sub_chapters"][0]
-    assert [lesson["id"] for lesson in sub2_body["lessons"]] == [str(lesson_b_id)]
-    assert sub2_body["lessons"][0]["due_count"] == 2
+    chapter2_body = chapters_by_title["Chapter 2"]
+    assert [lesson["id"] for lesson in chapter2_body["lessons"]] == [str(lesson_b_id)]
+    assert chapter2_body["lessons"][0]["due_count"] == 2
 
     uncategorized_by_id = {lesson["id"]: lesson for lesson in body["uncategorized_lessons"]}
     assert uncategorized_by_id[str(uncategorized_id)]["due_count"] == 2

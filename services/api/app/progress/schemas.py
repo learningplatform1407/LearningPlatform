@@ -46,21 +46,6 @@ class BankTreeLesson(BaseModel):
     completed_lesson_count: int
 
 
-class BankTreeSubChapter(BaseModel):
-    id: UUID
-    title: str
-    question_count: int
-    answered_count: int
-    correct_count: int
-    partial_count: int
-    incorrect_count: int
-    points_awarded: int
-    points_possible: int
-    eligible_lesson_count: int
-    completed_lesson_count: int
-    lessons: list[BankTreeLesson]
-
-
 class BankTreeChapter(BaseModel):
     id: UUID
     title: str
@@ -73,7 +58,7 @@ class BankTreeChapter(BaseModel):
     points_possible: int
     eligible_lesson_count: int
     completed_lesson_count: int
-    sub_chapters: list[BankTreeSubChapter]
+    lessons: list[BankTreeLesson]
 
 
 class BankTreeBook(BaseModel):
@@ -96,8 +81,8 @@ class BankTreeResponse(BaseModel):
     counts, so the Question Bank renders the same shape as the lesson
     browser and shows what has been answered at every level.
 
-    Counts roll upward: a chapter's totals are the sum of its sub-chapters'.
-    Lessons with no sub-chapter live in `uncategorized_lessons`, matching how
+    Counts roll upward: a chapter's totals are the sum of its lessons'.
+    Lessons with no chapter live in `uncategorized_lessons`, matching how
     the rest of the app surfaces that bucket.
     """
 

@@ -12,7 +12,6 @@ export const bank: Messages["bank"] = {
   answeredOf: "{answered} din {total} rezolvate",
   noLessonQuestions: "Nicio grilă pentru această lecție deocamdată.",
   noLessons: "Nicio lecție.",
-  noSubChapters: "Niciun subcapitol.",
   noChapters: "Niciun capitol.",
   loadFailed: "Banca de grile nu s-a putut încărca.",
   overall: "Per total",

@@ -18,7 +18,6 @@ from app.documents.schemas import (
     ChapterSummary,
     DocumentCreateRequest,
     ReplaceLectureTextRequest,
-    SubChapterSummary,
     UploadUrlRequest,
     UpsertLecturePdfRequest,
 )
@@ -28,7 +27,7 @@ from app.documents.storage import (
     download_object,
     upload_object,
 )
-from app.sub_chapters.models import SubChapter
+from app.sections.service import refresh_lesson_sections
 
 logger = logging.getLogger(__name__)
 
@@ -69,16 +68,14 @@ def register_document(db: Session, created_by: uuid.UUID, data: DocumentCreateRe
 
     order_index = (
         db.scalar(
-            select(func.count())
-            .select_from(Document)
-            .where(Document.sub_chapter_id == data.sub_chapter_id)
+            select(func.count()).select_from(Document).where(Document.chapter_id == data.chapter_id)
         )
         or 0
     )
     document = Document(
         title=data.title,
         created_by=created_by,
-        sub_chapter_id=data.sub_chapter_id,
+        chapter_id=data.chapter_id,
         order_index=order_index,
     )
     db.add(document)
@@ -99,6 +96,7 @@ def register_document(db: Session, created_by: uuid.UUID, data: DocumentCreateRe
     db.commit()
 
     _process_version(db, version)
+    refresh_lesson_sections(db, document.id)
 
     db.commit()
     db.refresh(document)
@@ -214,6 +212,10 @@ def replace_lecture_text(
         )
 
     document.current_version_id = new_version.id
+    db.flush()
+    # Sections follow the new text (kept by heading, see app/sections), and
+    # each question is placed again from its quotes in it.
+    refresh_lesson_sections(db, document.id)
     db.commit()
 
     # Everything left pointing at old_version (annotations on changed/image
@@ -279,15 +281,15 @@ def upsert_lecture_pdf(
 
 
 def list_documents(
-    db: Session, sub_chapter_id: uuid.UUID | None = None, filter_by_sub_chapter: bool = False
+    db: Session, chapter_id: uuid.UUID | None = None, filter_by_chapter: bool = False
 ) -> list[Document]:
-    """With `filter_by_sub_chapter=False` (default) returns every document,
-    unscoped. With `filter_by_sub_chapter=True`, `sub_chapter_id=None` filters
-    to the Uncategorized bucket (`sub_chapter_id IS NULL`) and a real UUID
-    filters to that sub-chapter."""
+    """With `filter_by_chapter=False` (default) returns every document,
+    unscoped. With `filter_by_chapter=True`, `chapter_id=None` filters to the
+    Uncategorized bucket (`chapter_id IS NULL`) and a real UUID filters to
+    that chapter."""
     query = select(Document).order_by(Document.order_index, Document.created_at.desc())
-    if filter_by_sub_chapter:
-        query = query.where(Document.sub_chapter_id == sub_chapter_id)
+    if filter_by_chapter:
+        query = query.where(Document.chapter_id == chapter_id)
     return list(db.scalars(query))
 
 
@@ -295,22 +297,13 @@ def get_document(db: Session, document_id: uuid.UUID) -> Document | None:
     return db.get(Document, document_id)
 
 
-def get_sub_chapter_summary(
-    db: Session, sub_chapter_id: uuid.UUID | None
-) -> SubChapterSummary | None:
-    if sub_chapter_id is None:
+def get_chapter_summary(db: Session, chapter_id: uuid.UUID | None) -> ChapterSummary | None:
+    if chapter_id is None:
         return None
-    sub_chapter = db.get(SubChapter, sub_chapter_id)
-    if sub_chapter is None:
-        return None
-    chapter = db.get(Chapter, sub_chapter.chapter_id)
+    chapter = db.get(Chapter, chapter_id)
     if chapter is None:
         return None
-    return SubChapterSummary(
-        id=sub_chapter.id,
-        title=sub_chapter.title,
-        chapter=ChapterSummary(id=chapter.id, book_id=chapter.book_id, title=chapter.title),
-    )
+    return ChapterSummary(id=chapter.id, book_id=chapter.book_id, title=chapter.title)
 
 
 def record_lesson_view(db: Session, user_id: uuid.UUID, document_id: uuid.UUID) -> None:

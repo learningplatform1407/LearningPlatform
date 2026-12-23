@@ -24,6 +24,7 @@ import type {
   documentResponseSchema,
   documentSummaryResponseSchema,
   documentVersionResponseSchema,
+  lessonSectionSchema,
   entitlementResponseSchema,
   activeLearningPlanSchema,
   extractedContentSchema,
@@ -80,11 +81,8 @@ import type {
   reviewSummaryChapterSchema,
   reviewSummaryLessonSchema,
   reviewSummaryResponseSchema,
-  reviewSummarySubChapterSchema,
   strokePointSchema,
   strokeSchema,
-  subChapterCreateRequestSchema,
-  subChapterResponseSchema,
   tagResponseSchema,
   uploadUrlRequestSchema,
   uploadUrlResponseSchema,
@@ -117,6 +115,7 @@ export type EntitlementResponse = z.infer<typeof entitlementResponseSchema>;
 export type ExtractedContent = z.infer<typeof extractedContentSchema>;
 export type DocumentVersionResponse = z.infer<typeof documentVersionResponseSchema>;
 export type DocumentResponse = z.infer<typeof documentResponseSchema>;
+export type LessonSection = z.infer<typeof lessonSectionSchema>;
 export type DocumentSummaryResponse = z.infer<typeof documentSummaryResponseSchema>;
 export type UploadUrlRequest = z.infer<typeof uploadUrlRequestSchema>;
 export type UploadUrlResponse = z.infer<typeof uploadUrlResponseSchema>;
@@ -137,8 +136,6 @@ export type BookCreateRequest = z.infer<typeof bookCreateRequestSchema>;
 export type Chapter = z.infer<typeof chapterResponseSchema>;
 export type ChapterCreateRequest = z.infer<typeof chapterCreateRequestSchema>;
 export type RecentLesson = z.infer<typeof recentLessonResponseSchema>;
-export type SubChapter = z.infer<typeof subChapterResponseSchema>;
-export type SubChapterCreateRequest = z.infer<typeof subChapterCreateRequestSchema>;
 export type Flashcard = z.infer<typeof flashcardResponseSchema>;
 export type FlashcardScope = z.infer<typeof flashcardScopeSchema>;
 export type FlashcardStatus = z.infer<typeof flashcardStatusSchema>;
@@ -163,7 +160,6 @@ export type ClozeDueCard = z.infer<typeof clozeDueCardResponseSchema>;
 export type ClozeRatingRequest = z.infer<typeof clozeRatingRequestSchema>;
 export type ClozeReviewState = z.infer<typeof clozeReviewStateResponseSchema>;
 export type ReviewSummaryLesson = z.infer<typeof reviewSummaryLessonSchema>;
-export type ReviewSummarySubChapter = z.infer<typeof reviewSummarySubChapterSchema>;
 export type ReviewSummaryChapter = z.infer<typeof reviewSummaryChapterSchema>;
 export type ReviewSummaryBook = z.infer<typeof reviewSummaryBookSchema>;
 export type ReviewSummaryResponse = z.infer<typeof reviewSummaryResponseSchema>;

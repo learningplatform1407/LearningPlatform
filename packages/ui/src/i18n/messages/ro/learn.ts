@@ -39,11 +39,6 @@ export const library: Messages["library"] = {
     few: "{count} capitole",
     other: "{count} de capitole",
   }),
-  subChapters: plural({
-    one: "{count} subcapitol",
-    few: "{count} subcapitole",
-    other: "{count} de subcapitole",
-  }),
   lessons: plural({ one: "{count} lecție", few: "{count} lecții", other: "{count} de lecții" }),
   newBook: "Carte nouă",
   bookTitle: "Titlu",

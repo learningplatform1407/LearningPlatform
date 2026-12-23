@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 /**
- * A disclosure row for the book → chapter → sub-chapter → lesson tree.
+ * A disclosure row for the book → chapter → lesson tree.
  *
  * Generalised from the private row in learn/review/page.tsx so the Question
  * Bank and the Exams topic picker render the structure students already

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user
 from app.auth.schemas import AuthenticatedUser
+from app.documents.models import Document
 from app.main import app
 from app.users.models import AccountSettings, Profile
 
@@ -31,9 +32,8 @@ def admin_client(
 
 @pytest.fixture
 def book_id(client: TestClient, admin_user: AuthenticatedUser, db_session: Session) -> str:
-    # Deliberately does *not* depend on `admin_client` — see the identical
-    # comment on `test_sub_chapters.py`'s `chapter_id` fixture: that fixture
-    # only pops its `get_current_user` override at test teardown, which
+    # Deliberately does *not* depend on `admin_client`: that fixture only
+    # pops its `get_current_user` override at test teardown, which
     # would leak admin auth into a later request in the same test meant to
     # exercise the unauthenticated/non-admin path. Idempotent for the same
     # reason: a test combining this with `admin_client` would otherwise hit
@@ -74,7 +74,7 @@ def test_create_chapter_as_admin(admin_client: TestClient, book_id: str) -> None
     assert body["title"] == "Intro to Systems"
     assert body["book_id"] == book_id
     assert body["order_index"] == 0
-    assert body["sub_chapter_count"] == 0
+    assert body["lesson_count"] == 0
 
 
 def test_create_chapter_for_missing_book_404s(admin_client: TestClient) -> None:
@@ -110,8 +110,8 @@ def test_chapters_scoped_to_their_book(admin_client: TestClient, book_id: str) -
     assert titles == ["Chapter A"]
 
 
-def test_chapter_sub_chapter_count_reflects_created_sub_chapters(
-    admin_client: TestClient, book_id: str
+def test_chapter_lesson_count_counts_the_lessons_in_it(
+    admin_client: TestClient, book_id: str, db_session: Session, admin_user: AuthenticatedUser
 ) -> None:
     chapter_id = admin_client.post(
         f"/v1/books/{book_id}/chapters", json={"title": "Chapter One"}
@@ -119,10 +119,10 @@ def test_chapter_sub_chapter_count_reflects_created_sub_chapters(
     other_chapter_id = admin_client.post(
         f"/v1/books/{book_id}/chapters", json={"title": "Chapter Two"}
     ).json()["id"]
-    admin_client.post(f"/v1/chapters/{chapter_id}/sub-chapters", json={"title": "Sub A"})
-    admin_client.post(f"/v1/chapters/{chapter_id}/sub-chapters", json={"title": "Sub B"})
-    admin_client.post(f"/v1/chapters/{other_chapter_id}/sub-chapters", json={"title": "Sub C"})
+    for title, parent in (("A", chapter_id), ("B", chapter_id), ("C", other_chapter_id)):
+        db_session.add(Document(title=title, created_by=admin_user.id, chapter_id=UUID(parent)))
+    db_session.commit()
 
     response = admin_client.get(f"/v1/books/{book_id}/chapters")
     chapter = next(c for c in response.json() if c["id"] == chapter_id)
-    assert chapter["sub_chapter_count"] == 2
+    assert chapter["lesson_count"] == 2

@@ -11,7 +11,6 @@ export const exams: Messages["exams"] = {
   selected: "{count} selectate",
   loadingTopics: "Se încarcă subiectele...",
   wholeChapter: "tot capitolul",
-  all: "tot",
   tags: "Etichete",
   tagsSelected: plural({
     one: "{count} etichetă selectată",

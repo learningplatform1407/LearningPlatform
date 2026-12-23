@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import Select, delete, false, func, or_, select
+from sqlalchemy import Select, delete, false, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -25,7 +25,8 @@ from app.questions.schemas import (
     QuestionUpdateRequest,
 )
 from app.questions.scoring import get_scheme
-from app.sub_chapters.models import SubChapter
+from app.sections.derive import normalise
+from app.sections.service import place_question
 
 # Which kind each scheme applies to — a scoring_scheme inconsistent with the
 # question's kind (single_4 on a multi, or vice versa) is rejected at import
@@ -123,10 +124,6 @@ def _document_error(db: Session, document_id: uuid.UUID | None) -> tuple[str, st
     return ("document_id", f"No lesson exists with id '{document_id}'")
 
 
-def _normalise(text: str) -> str:
-    return " ".join(text.split())
-
-
 def _source_errors(
     db: Session, document_id: uuid.UUID | None, quotes: list[str]
 ) -> list[tuple[str, str]]:
@@ -143,10 +140,10 @@ def _source_errors(
     if version is None or version.status != "ready":
         return []
     blocks = (version.extracted_content or {}).get("blocks", [])
-    texts = [_normalise(block.get("text") or "") for block in blocks]
+    texts = [normalise(block.get("text") or "") for block in blocks]
     errors: list[tuple[str, str]] = []
     for quote in quotes:
-        wanted = _normalise(quote)
+        wanted = normalise(quote)
         if not wanted:
             errors.append(("source_quotes", "A source quote must not be empty"))
         elif not any(wanted in text for text in texts):
@@ -249,6 +246,7 @@ def create_question(db: Session, created_by: uuid.UUID, data: QuestionCreateRequ
         )
 
     question = Question(**data.model_dump(exclude={"tags"}), created_by=created_by)
+    place_question(db, question)
     db.add(question)
     try:
         db.flush()
@@ -340,6 +338,8 @@ def update_question(db: Session, question_id: uuid.UUID, data: QuestionUpdateReq
 
     for field, value in updates.items():
         setattr(question, field, value)
+    if "source_quotes" in updates or "document_id" in updates:
+        place_question(db, question)
 
     if tags is not None:
         db.flush()
@@ -425,7 +425,6 @@ def resolve_topic_documents(
     db: Session,
     *,
     chapter_ids: list[uuid.UUID],
-    sub_chapter_ids: list[uuid.UUID],
     document_ids: list[uuid.UUID],
 ) -> list[uuid.UUID] | None:
     """Expand a topic selection into the lessons it covers, or None when no
@@ -435,24 +434,15 @@ def resolve_topic_documents(
     repeated query parameters, and both clients would have to walk the whole
     book tree just to build a filter.
     """
-    if not (chapter_ids or sub_chapter_ids or document_ids):
+    if not (chapter_ids or document_ids):
         return None
 
     resolved: set[uuid.UUID] = set(document_ids)
-    predicates = []
-    if sub_chapter_ids:
-        predicates.append(Document.sub_chapter_id.in_(sub_chapter_ids))
     if chapter_ids:
-        predicates.append(
-            Document.sub_chapter_id.in_(
-                select(SubChapter.id).where(SubChapter.chapter_id.in_(chapter_ids))
-            )
-        )
-    if predicates:
-        # A lesson with a NULL sub_chapter_id (the "Uncategorized" bucket)
-        # never matches IN, which is right: it belongs to no chapter and can
-        # only enter the pool by its own id.
-        resolved.update(db.scalars(select(Document.id).where(or_(*predicates))))
+        # A lesson with a NULL chapter_id (the "Uncategorized" bucket) never
+        # matches IN, which is right: it belongs to no chapter and can only
+        # enter the pool by its own id.
+        resolved.update(db.scalars(select(Document.id).where(Document.chapter_id.in_(chapter_ids))))
 
     return sorted(resolved)
 
@@ -532,11 +522,13 @@ def _apply_imported_question(
     if existing is not None:
         for field, value in fields.items():
             setattr(existing, field, value)
+        place_question(db, existing)
         db.flush()
         # A re-import replaces the tag set rather than accumulating it.
         _set_question_tags(db, existing.id, tags)
     else:
         question = Question(**fields, created_by=created_by)
+        place_question(db, question)
         db.add(question)
         db.flush()
         _set_question_tags(db, question.id, tags)

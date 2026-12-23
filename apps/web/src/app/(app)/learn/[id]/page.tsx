@@ -567,8 +567,8 @@ export default function LecturePage() {
     );
   }
 
-  const subChapter = data.sub_chapter;
-  const backHref = subChapter ? `/learn/library/${subChapter.chapter.book_id}` : "/learn/library";
+  const chapter = data.chapter ?? null;
+  const backHref = chapter ? `/learn/library/${chapter.book_id}` : "/learn/library";
   const tabLabel = t(LESSON_TABS.find((tab) => tab.key === activeTab)!.label);
   const dotsProps = {
     backHref,
@@ -592,7 +592,7 @@ export default function LecturePage() {
         tab={activeTab}
         onTabChange={changeTab}
         title={data.title}
-        context={subChapter?.title ?? null}
+        context={chapter?.title ?? null}
         showTitle={titleScrolledAway}
         {...dotsProps}
       />
@@ -635,7 +635,7 @@ export default function LecturePage() {
         headings={headings}
         activeHeadingId={activeHeadingId}
         onJump={jumpToHeading}
-        chapter={subChapter?.chapter ?? null}
+        chapter={chapter}
         currentDocumentId={params.id}
       />
 
@@ -661,17 +661,13 @@ export default function LecturePage() {
       >
         <header className="pt-[30px] pb-1.5">
           <p className="m-0 text-xs font-bold tracking-[0.14em] text-muted-foreground uppercase">
-            {subChapter ? (
-              <>
-                <Link
-                  href={`/learn/library/${subChapter.chapter.book_id}/${subChapter.chapter.id}`}
-                  className="hover:text-foreground action-link"
-                >
-                  {subChapter.chapter.title}
-                </Link>
-                {" · "}
-                {subChapter.title}
-              </>
+            {chapter ? (
+              <Link
+                href={`/learn/library/${chapter.book_id}/${chapter.id}`}
+                className="hover:text-foreground action-link"
+              >
+                {chapter.title}
+              </Link>
             ) : (
               tabLabel
             )}

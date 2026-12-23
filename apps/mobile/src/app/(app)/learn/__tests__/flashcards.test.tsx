@@ -79,15 +79,7 @@ test("expands a book down to its lessons without another request", async () => {
             title: "Chapter 1",
             due_count: 2,
             new_count: 0,
-            sub_chapters: [
-              {
-                id: "s1",
-                title: "Sub 1",
-                due_count: 2,
-                new_count: 0,
-                lessons: [lesson({ due_count: 2 })],
-              },
-            ],
+            lessons: [lesson({ due_count: 2 })],
           },
         ],
       },
@@ -99,7 +91,6 @@ test("expands a book down to its lessons without another request", async () => {
 
   fireEvent.press(await screen.findByText("Book 1"));
   fireEvent.press(screen.getByText("Chapter 1"));
-  fireEvent.press(screen.getByText("Sub 1"));
 
   expect(screen.getByText("Lesson 1")).toBeTruthy();
   // One eager fetch — the counts require walking every lesson anyway.

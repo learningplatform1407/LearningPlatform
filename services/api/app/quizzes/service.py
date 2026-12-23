@@ -290,7 +290,6 @@ def start_session(
     resolved_document_ids = resolve_topic_documents(
         db,
         chapter_ids=data.chapter_ids,
-        sub_chapter_ids=data.sub_chapter_ids,
         document_ids=data.document_ids,
     )
     questions = _sample_questions(
@@ -315,7 +314,6 @@ def start_session(
         # are never retroactively reinterpreted.
         filter_spec={
             "chapter_ids": [str(i) for i in data.chapter_ids],
-            "sub_chapter_ids": [str(i) for i in data.sub_chapter_ids],
             "document_ids": [str(i) for i in data.document_ids],
             "resolved_document_ids": [str(i) for i in resolved_document_ids or []],
             "tag_ids": [str(i) for i in data.tag_ids],

@@ -163,7 +163,7 @@ classDiagram
         +string name
         +json book_ids
         +string book_order
-        +json sub_chapter_ids
+        +json chapter_ids
         +date start_date
         +date end_date
         +int weekdays
@@ -197,16 +197,10 @@ classDiagram
         +UUID book_id
         +string title
     }
-    class SubChapter {
-        +UUID id
-        +UUID chapter_id
-        +string title
-    }
-
     class Document {
         +UUID id
         +string title
-        +UUID sub_chapter_id
+        +UUID chapter_id
         +UUID current_version_id
     }
     class DocumentVersion {
@@ -380,8 +374,7 @@ classDiagram
     Profile "1" -- "*" NotebookEntry
 
     Book "1" -- "*" Chapter
-    Chapter "1" -- "*" SubChapter
-    SubChapter "1" -- "*" Document
+    Chapter "1" -- "*" Document
 
     Document "1" -- "*" DocumentVersion
     Document "1" -- "1" DocumentVersion : current_version

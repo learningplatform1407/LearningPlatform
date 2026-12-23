@@ -35,8 +35,6 @@ import {
   questionResponseSchema,
   questionUpdateRequestSchema,
   recentLessonResponseSchema,
-  subChapterCreateRequestSchema,
-  subChapterResponseSchema,
   tagResponseSchema,
   uploadUrlResponseSchema,
   learningPlanRequestSchema,
@@ -114,7 +112,7 @@ describe("documentResponseSchema", () => {
     expect(documentResponseSchema.safeParse(payload).success).toBe(true);
   });
 
-  test("accepts a document with a sub_chapter breadcrumb", () => {
+  test("accepts a document with a chapter breadcrumb", () => {
     const payload = {
       id: "2879a273-236d-429e-985b-db6c43672a1b",
       title: "Intro to Systems",
@@ -122,21 +120,17 @@ describe("documentResponseSchema", () => {
       created_at: "2026-09-03T22:10:05.372022Z",
       updated_at: "2026-09-03T22:10:05.372022Z",
       current_version: null,
-      sub_chapter: {
-        id: "70daa13f-1836-4b32-85b3-6dbe96388f3e",
-        title: "Sub A",
-        chapter: {
-          id: "20501741-6a13-4701-9ee5-b70d713f5a85",
-          book_id: "8e6b0a1d-4b4a-4a3e-9c1e-2f7b6d5a4c3b",
-          title: "Chapter One",
-        },
+      chapter: {
+        id: "20501741-6a13-4701-9ee5-b70d713f5a85",
+        book_id: "8e6b0a1d-4b4a-4a3e-9c1e-2f7b6d5a4c3b",
+        title: "Chapter One",
       },
     };
 
     expect(documentResponseSchema.safeParse(payload).success).toBe(true);
   });
 
-  test("accepts a document with a null sub_chapter (Uncategorized)", () => {
+  test("accepts a document with a null chapter (Uncategorized)", () => {
     const payload = {
       id: "2879a273-236d-429e-985b-db6c43672a1b",
       title: "Intro to Systems",
@@ -144,7 +138,7 @@ describe("documentResponseSchema", () => {
       created_at: "2026-09-03T22:10:05.372022Z",
       updated_at: "2026-09-03T22:10:05.372022Z",
       current_version: null,
-      sub_chapter: null,
+      chapter: null,
     };
 
     expect(documentResponseSchema.safeParse(payload).success).toBe(true);
@@ -170,6 +164,23 @@ describe("documentResponseSchema", () => {
         },
         created_at: "2026-09-03T22:10:05.372022Z",
       },
+    };
+
+    expect(documentResponseSchema.safeParse(payload).success).toBe(true);
+  });
+
+  test("accepts a lesson's sections, the untitled opening one included", () => {
+    const payload = {
+      id: "2879a273-236d-429e-985b-db6c43672a1b",
+      title: "Intro to Systems",
+      created_by: "20501741-6a13-4701-9ee5-b70d713f5a85",
+      created_at: "2026-09-03T22:10:05.372022Z",
+      updated_at: "2026-09-03T22:10:05.372022Z",
+      current_version: null,
+      sections: [
+        { id: "a", position: 0, title: null, start_block: 0, end_block: 1 },
+        { id: "b", position: 1, title: "Preload", start_block: 1, end_block: 4 },
+      ],
     };
 
     expect(documentResponseSchema.safeParse(payload).success).toBe(true);
@@ -314,7 +325,7 @@ describe("chapterResponseSchema", () => {
       book_id: "d3a9e3d1-5c3a-4b9e-9e3a-3d1c5a3b9e3a",
       title: "Intro to Systems",
       order_index: 0,
-      sub_chapter_count: 3,
+      lesson_count: 3,
       created_at: "2026-09-08T22:10:05.372022Z",
     };
 
@@ -357,20 +368,20 @@ describe("bookCreateRequestSchema", () => {
 });
 
 describe("documentCreateRequestSchema", () => {
-  test("accepts a request with a sub_chapter_id", () => {
+  test("accepts a request with a chapter_id", () => {
     const payload = {
       title: "Lecture 1",
       storage_path: "x.pdf",
       mime_type: "application/pdf",
       size_bytes: 1234,
       checksum: "abc",
-      sub_chapter_id: "2879a273-236d-429e-985b-db6c43672a1b",
+      chapter_id: "2879a273-236d-429e-985b-db6c43672a1b",
     };
 
     expect(documentCreateRequestSchema.safeParse(payload).success).toBe(true);
   });
 
-  test("accepts a request with no sub_chapter_id (Uncategorized)", () => {
+  test("accepts a request with no chapter_id (Uncategorized)", () => {
     const payload = {
       title: "Lecture 1",
       storage_path: "x.pdf",
@@ -394,31 +405,6 @@ describe("recentLessonResponseSchema", () => {
     };
 
     expect(recentLessonResponseSchema.safeParse(payload).success).toBe(true);
-  });
-});
-
-describe("subChapterResponseSchema", () => {
-  test("accepts a real backend-shaped payload", () => {
-    const payload = {
-      id: "70daa13f-1836-4b32-85b3-6dbe96388f3e",
-      chapter_id: "2879a273-236d-429e-985b-db6c43672a1b",
-      title: "Sub A",
-      order_index: 0,
-      lesson_count: 2,
-      created_at: "2026-09-08T22:10:05.372022Z",
-    };
-
-    expect(subChapterResponseSchema.safeParse(payload).success).toBe(true);
-  });
-});
-
-describe("subChapterCreateRequestSchema", () => {
-  test("accepts a title-only request", () => {
-    expect(subChapterCreateRequestSchema.safeParse({ title: "Sub A" }).success).toBe(true);
-  });
-
-  test("rejects a missing title", () => {
-    expect(subChapterCreateRequestSchema.safeParse({}).success).toBe(false);
   });
 });
 
@@ -738,16 +724,9 @@ describe("reviewSummaryResponseSchema", () => {
               id: "c1",
               title: "Chapter 1",
               due_count: 2,
-              sub_chapters: [
-                {
-                  id: "sc1",
-                  title: "Sub 1.1",
-                  due_count: 2,
-                  lessons: [{ id: "d1", title: "Lesson A", due_count: 2 }],
-                },
-              ],
+              lessons: [{ id: "d1", title: "Lesson A", due_count: 2 }],
             },
-            { id: "c2", title: "Chapter 2 (empty)", due_count: 0, sub_chapters: [] },
+            { id: "c2", title: "Chapter 2 (empty)", due_count: 0, lessons: [] },
           ],
         },
       ],
@@ -1013,7 +992,7 @@ describe("learningPlanRequestSchema", () => {
   const valid = {
     book_ids: ["b1", "b2"],
     book_order: "parallel",
-    sub_chapter_ids: ["s1", "s2"],
+    chapter_ids: ["c1", "c2"],
     start_date: "2026-10-12",
     end_date: "2026-10-23",
     weekdays: [0, 1, 2, 3, 4],
@@ -1024,10 +1003,8 @@ describe("learningPlanRequestSchema", () => {
     expect(learningPlanRequestSchema.safeParse(valid).success).toBe(true);
   });
 
-  test("needs a sub-chapter and a study day, with weekdays 0 to 6", () => {
-    expect(learningPlanRequestSchema.safeParse({ ...valid, sub_chapter_ids: [] }).success).toBe(
-      false,
-    );
+  test("needs a chapter and a study day, with weekdays 0 to 6", () => {
+    expect(learningPlanRequestSchema.safeParse({ ...valid, chapter_ids: [] }).success).toBe(false);
     expect(learningPlanRequestSchema.safeParse({ ...valid, weekdays: [] }).success).toBe(false);
     expect(learningPlanRequestSchema.safeParse({ ...valid, weekdays: [7] }).success).toBe(false);
   });

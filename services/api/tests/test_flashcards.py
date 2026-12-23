@@ -20,7 +20,6 @@ from app.flashcards.models import Flashcard, FlashcardReviewState
 from app.main import app
 from app.progress.models import QuestionProgress
 from app.srs.scheduler import SchedulerState, compute_next_state
-from app.sub_chapters.models import SubChapter
 from app.users.models import AccountSettings, Profile
 
 
@@ -117,9 +116,9 @@ def _profile(db: Session, user: AuthenticatedUser) -> Profile:
 
 
 def _grow_the_course(
-    db: Session, created_by: uuid.UUID, books: int, chapters: int, subs: int
+    db: Session, created_by: uuid.UUID, books: int, chapters: int, lessons: int
 ) -> None:
-    """Adds books x chapters x subs structure, one lesson per sub-chapter."""
+    """Adds books x chapters structure, `lessons` lessons per chapter."""
     for b in range(books):
         book = Book(title=f"Book {b}", order_index=b, created_by=created_by)
         db.add(book)
@@ -130,21 +129,13 @@ def _grow_the_course(
             )
             db.add(chapter)
             db.flush()
-            for sc in range(subs):
-                sub = SubChapter(
-                    title=f"Sub {b}.{c}.{sc}",
-                    chapter_id=chapter.id,
-                    order_index=sc,
-                    created_by=created_by,
-                )
-                db.add(sub)
-                db.flush()
+            for lesson in range(lessons):
                 db.add(
                     Document(
-                        title=f"Lesson {b}.{c}.{sc}",
+                        title=f"Lesson {b}.{c}.{lesson}",
                         created_by=created_by,
-                        sub_chapter_id=sub.id,
-                        order_index=0,
+                        chapter_id=chapter.id,
+                        order_index=lesson,
                     )
                 )
     db.commit()
@@ -157,13 +148,13 @@ def test_the_summary_issues_a_fixed_number_of_queries_however_big_the_course(
     document_id: str,
     admin_user: AuthenticatedUser,
 ) -> None:
-    """The hub walked the tree with a query per parent -- 1 + B + B*C + B*C*S,
+    """The hub walked the tree with a query per parent -- 1 + B + B*C,
     or 306 round-trips for a five-by-ten-by-five course -- on an endpoint both
     hubs call on mount. `load_content_tree` batches each level instead, so the
     cost is flat. Asserting *equality across two tree sizes* rather than a
     magic number is what actually pins the absence of an N+1: a per-parent
     query would make the second count jump."""
-    _grow_the_course(db_session, admin_user.id, books=1, chapters=1, subs=1)
+    _grow_the_course(db_session, admin_user.id, books=1, chapters=1, lessons=1)
     # Warm-up, discarded: the first call also inserts the caller's profile
     # (get_or_create_profile), which would otherwise inflate the baseline and
     # mask the thing being measured.
@@ -172,7 +163,7 @@ def test_the_summary_issues_a_fixed_number_of_queries_however_big_the_course(
     with count_queries() as small:
         assert authed_client.get("/v1/me/flashcard-summary").status_code == 200
 
-    _grow_the_course(db_session, admin_user.id, books=3, chapters=2, subs=2)
+    _grow_the_course(db_session, admin_user.id, books=3, chapters=2, lessons=2)
     with count_queries() as large:
         response = authed_client.get("/v1/me/flashcard-summary")
     assert response.status_code == 200

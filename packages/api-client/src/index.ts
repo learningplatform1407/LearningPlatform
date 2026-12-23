@@ -47,8 +47,6 @@ import type {
   ReplaceLectureTextRequest,
   ReviewRating,
   ReviewSummaryResponse,
-  SubChapter,
-  SubChapterCreateRequest,
   Tag,
   UploadUrlRequest,
   UploadUrlResponse,
@@ -106,21 +104,19 @@ export interface QuizSession {
 }
 
 /**
- * Topic axis (chapters/sub-chapters/lessons) ORs together and expands to
+ * Topic axis (chapters/lessons) ORs together and expands to
  * lessons server-side; the tag axis ANDs. Omitting every topic field means
  * "no topic filter" — which is *not* the same as selecting every node, since
  * only the former also includes questions attached to no lesson.
  */
 export interface TopicFilter {
   chapterIds?: string[];
-  subChapterIds?: string[];
   documentIds?: string[];
   tagIds?: string[];
 }
 
 export interface QuizSessionCreateRequest {
   chapter_ids?: string[];
-  sub_chapter_ids?: string[];
   document_ids?: string[];
   tag_ids?: string[];
   question_count: number;
@@ -139,6 +135,8 @@ export interface QuestionReveal {
   /** Lesson sentences behind the options, for "See in lesson". Present
    * once the question has been answered; absent from an older API. */
   source_quotes?: string[];
+  /** The lesson section those quotes sit in, when they were found. */
+  section_id?: string | null;
   options: QuizOptionResult[];
 }
 
@@ -164,12 +162,8 @@ export interface BankTreeLesson {
   completed_lesson_count: number;
 }
 
-export interface BankTreeSubChapter extends BankTreeLesson {
-  lessons: BankTreeLesson[];
-}
-
 export interface BankTreeChapter extends BankTreeLesson {
-  sub_chapters: BankTreeSubChapter[];
+  lessons: BankTreeLesson[];
 }
 
 export interface BankTreeBook extends BankTreeLesson {
@@ -188,7 +182,7 @@ export interface BankTree {
   unassigned_points_possible: number;
 }
 
-/** The raw tally any bank node (lesson, sub-chapter, chapter, book, or the
+/** The raw tally any bank node (lesson, chapter, book, or the
  * unassigned bucket) carries, shared so web and mobile derive the same
  * rates from the same numbers instead of each re-deriving them. */
 export interface BankStatsCounts {
@@ -248,8 +242,8 @@ export function sumBankStatsCounts(nodes: BankStatsCounts[]): BankStatsCounts {
   );
 }
 
-/** The lesson-completion counts any bank node (lesson, sub-chapter, chapter,
- * book) carries — a lesson is 0/1 of itself, a container the sum of its
+/** The lesson-completion counts any bank node (lesson, chapter, book)
+ * carries — a lesson is 0/1 of itself, a container the sum of its
  * descendants. Shared so Library's progress bars and any future caller
  * derive the same percentage from the same numbers. */
 export interface LessonCompletionCounts {
@@ -336,6 +330,8 @@ export interface QuizQuestionResult {
   /** Lesson sentences behind the options, for "See in lesson". Present
    * once the question has been answered; absent from an older API. */
   source_quotes?: string[];
+  /** The lesson section those quotes sit in, when they were found. */
+  section_id?: string | null;
   options: QuizOptionResult[];
 }
 
@@ -499,7 +495,6 @@ export class ApiClientError extends Error {
 function topicParams(filter?: TopicFilter): URLSearchParams {
   const query = new URLSearchParams();
   for (const id of filter?.chapterIds ?? []) query.append("chapter_ids", id);
-  for (const id of filter?.subChapterIds ?? []) query.append("sub_chapter_ids", id);
   for (const id of filter?.documentIds ?? []) query.append("document_ids", id);
   for (const id of filter?.tagIds ?? []) query.append("tag_ids", id);
   return query;
@@ -535,11 +530,10 @@ export function createApiClient(config: ApiClientConfig) {
       request<MeResponse>("/v1/me", { method: "PATCH", body: JSON.stringify(data) }),
     deleteMe: () => request<void>("/v1/me", { method: "DELETE" }),
     getMyEntitlements: () => request<EntitlementResponse[]>("/v1/me/entitlements"),
-    listDocuments: (subChapterId?: string) =>
+    /** Every lesson, or one chapter's ("none": the uncategorized ones). */
+    listDocuments: (chapterId?: string) =>
       request<DocumentSummaryResponse[]>(
-        subChapterId
-          ? `/v1/documents?sub_chapter_id=${encodeURIComponent(subChapterId)}`
-          : "/v1/documents",
+        chapterId ? `/v1/documents?chapter_id=${encodeURIComponent(chapterId)}` : "/v1/documents",
       ),
     getDocument: (id: string) => request<DocumentResponse>(`/v1/documents/${id}`),
     requestDocumentUploadUrl: (data: UploadUrlRequest) =>
@@ -669,13 +663,6 @@ export function createApiClient(config: ApiClientConfig) {
     setPlanLessonDone: (planId: string, documentId: string, done: boolean) =>
       request<LearningPlan>(`/v1/learning-plans/${planId}/lessons/${documentId}/done`, {
         method: done ? "PUT" : "DELETE",
-      }),
-    listSubChapters: (chapterId: string) =>
-      request<SubChapter[]>(`/v1/chapters/${chapterId}/sub-chapters`),
-    createSubChapter: (chapterId: string, data: SubChapterCreateRequest) =>
-      request<SubChapter>(`/v1/chapters/${chapterId}/sub-chapters`, {
-        method: "POST",
-        body: JSON.stringify(data),
       }),
     /** Newest first. `limit`/`offset` exist so paging is additive later; the
      * UI fetches one page today, which is why it has no offset skew to

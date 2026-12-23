@@ -25,7 +25,6 @@ from app.learning_plans.schedule import (
 )
 from app.main import app
 from app.questions.models import Question
-from app.sub_chapters.models import SubChapter
 from tests.conftest import MakeUser
 
 ActAs = Callable[[AuthenticatedUser], TestClient]
@@ -112,49 +111,46 @@ def test_extending_adds_study_days_not_calendar_days() -> None:
 class Library:
     book: Book
     other: Book
-    sub_a: SubChapter
-    sub_b: SubChapter
-    sub_c: SubChapter
+    chapter_a: Chapter
+    chapter_b: Chapter
+    chapter_c: Chapter
     lessons: list[Document]
-    other_sub: SubChapter
+    other_chapter: Chapter
     other_lessons: list[Document]
 
 
 def _library(db: Session, author: uuid.UUID) -> Library:
-    """Book "Psychology": chapter 1 has sub-chapters A (3 lessons) and B (1),
-    chapter 2 has C (1). Book "Biology" has sub-chapter X (2 lessons)."""
+    """Book "Psychology" has chapters A (3 lessons), B (1) and C (1). Book
+    "Biology" has chapter X (2 lessons)."""
     book = Book(title="Psychology", created_by=author)
     other = Book(title="Biology", created_by=author)
     db.add_all([book, other])
     db.flush()
-    ch1 = Chapter(book_id=book.id, title="Ch 1", order_index=0, created_by=author)
-    ch2 = Chapter(book_id=book.id, title="Ch 2", order_index=1, created_by=author)
-    other_ch = Chapter(book_id=other.id, title="Cells", order_index=0, created_by=author)
-    db.add_all([ch1, ch2, other_ch])
-    db.flush()
-    sub_a = SubChapter(chapter_id=ch1.id, title="A", order_index=0, created_by=author)
-    sub_b = SubChapter(chapter_id=ch1.id, title="B", order_index=1, created_by=author)
-    sub_c = SubChapter(chapter_id=ch2.id, title="C", order_index=0, created_by=author)
-    other_sub = SubChapter(chapter_id=other_ch.id, title="X", order_index=0, created_by=author)
-    db.add_all([sub_a, sub_b, sub_c, other_sub])
+    chapter_a = Chapter(book_id=book.id, title="A", order_index=0, created_by=author)
+    chapter_b = Chapter(book_id=book.id, title="B", order_index=1, created_by=author)
+    chapter_c = Chapter(book_id=book.id, title="C", order_index=2, created_by=author)
+    other_chapter = Chapter(book_id=other.id, title="X", order_index=0, created_by=author)
+    db.add_all([chapter_a, chapter_b, chapter_c, other_chapter])
     db.flush()
     lessons = [
-        Document(title=title, sub_chapter_id=sub.id, order_index=index, created_by=author)
-        for title, sub, index in [
-            ("A1", sub_a, 0),
-            ("A2", sub_a, 1),
-            ("A3", sub_a, 2),
-            ("B1", sub_b, 0),
-            ("C1", sub_c, 0),
+        Document(title=title, chapter_id=chapter.id, order_index=index, created_by=author)
+        for title, chapter, index in [
+            ("A1", chapter_a, 0),
+            ("A2", chapter_a, 1),
+            ("A3", chapter_a, 2),
+            ("B1", chapter_b, 0),
+            ("C1", chapter_c, 0),
         ]
     ]
     other_lessons = [
-        Document(title=title, sub_chapter_id=other_sub.id, order_index=index, created_by=author)
+        Document(title=title, chapter_id=other_chapter.id, order_index=index, created_by=author)
         for index, title in enumerate(["X1", "X2"])
     ]
     db.add_all(lessons + other_lessons)
     db.commit()
-    return Library(book, other, sub_a, sub_b, sub_c, lessons, other_sub, other_lessons)
+    return Library(
+        book, other, chapter_a, chapter_b, chapter_c, lessons, other_chapter, other_lessons
+    )
 
 
 @pytest.fixture
@@ -171,7 +167,11 @@ def _body(library: Library, **overrides: object) -> dict:
     body: dict = {
         "book_ids": [str(library.book.id)],
         # C before A on purpose: the plan follows the book, not the request.
-        "sub_chapter_ids": [str(library.sub_c.id), str(library.sub_a.id), str(library.sub_b.id)],
+        "chapter_ids": [
+            str(library.chapter_c.id),
+            str(library.chapter_a.id),
+            str(library.chapter_b.id),
+        ],
         "start_date": TODAY.isoformat(),
         "end_date": (TODAY + timedelta(days=4)).isoformat(),
         "weekdays": WEEKDAYS,
@@ -326,23 +326,23 @@ def test_choices_that_cannot_make_a_plan_are_refused(
     assert response.json()["code"] == code
 
 
-def test_sub_chapters_from_another_book_are_refused(
+def test_chapters_from_another_book_are_refused(
     act_as: ActAs, learner: AuthenticatedUser, library: Library
 ) -> None:
     response = act_as(learner).post(
         "/v1/learning-plans/preview",
-        json=_body(library, sub_chapter_ids=[str(library.other_sub.id)]),
+        json=_body(library, chapter_ids=[str(library.other_chapter.id)]),
     )
 
     assert response.status_code == 422
-    assert response.json()["code"] == "invalid_sub_chapters"
+    assert response.json()["code"] == "invalid_chapters"
 
 
 def _two_books(library: Library, *books: Book, **overrides: object) -> dict:
     return _body(
         library,
         book_ids=[str(book.id) for book in books],
-        sub_chapter_ids=[str(library.sub_a.id), str(library.other_sub.id)],
+        chapter_ids=[str(library.chapter_a.id), str(library.other_chapter.id)],
         **overrides,
     )
 
@@ -378,15 +378,15 @@ def test_books_can_follow_one_another_in_the_order_chosen(
 @pytest.mark.parametrize(
     ("overrides", "code"),
     [
-        # Biology chosen, but none of its sub-chapters.
-        ({"sub_chapter_ids": ["SUB_A"]}, "empty_book"),
+        # Biology chosen, but none of its chapters.
+        ({"chapter_ids": ["CHAPTER_A"]}, "empty_book"),
         ({"book_ids": ["BOOK", "BOOK"]}, "validation_error"),
     ],
 )
-def test_every_book_needs_sub_chapters_and_comes_once(
+def test_every_book_needs_chapters_and_comes_once(
     act_as: ActAs, learner: AuthenticatedUser, library: Library, overrides: dict, code: str
 ) -> None:
-    names = {"SUB_A": str(library.sub_a.id), "BOOK": str(library.book.id)}
+    names = {"CHAPTER_A": str(library.chapter_a.id), "BOOK": str(library.book.id)}
     body = _two_books(library, library.book, library.other)
     body.update({key: [names[value] for value in values] for key, values in overrides.items()})
 
@@ -420,7 +420,7 @@ def test_deleting_a_book_leaves_the_rest_of_the_plan(
 def test_a_plan_whose_lessons_are_all_gone_ends(
     act_as: ActAs, learner: AuthenticatedUser, library: Library, db_session: Session
 ) -> None:
-    _create(act_as(learner), library, sub_chapter_ids=[str(library.sub_b.id)])
+    _create(act_as(learner), library, chapter_ids=[str(library.chapter_b.id)])
 
     db_session.execute(delete(Book).where(Book.id == library.book.id))
     db_session.execute(delete(Document).where(Document.id == library.lessons[3].id))
@@ -437,7 +437,7 @@ def test_a_choice_with_every_lesson_passed_has_nothing_to_plan(
     _pass(act_as(learner), _question(db_session, learner.id, library.lessons[3].id))
 
     response = act_as(learner).post(
-        "/v1/learning-plans/preview", json=_body(library, sub_chapter_ids=[str(library.sub_b.id)])
+        "/v1/learning-plans/preview", json=_body(library, chapter_ids=[str(library.chapter_b.id)])
     )
 
     assert response.status_code == 422
@@ -481,7 +481,7 @@ def test_ticking_lessons_and_the_last_tick_completes_the_plan(
     act_as: ActAs, learner: AuthenticatedUser, library: Library, db_session: Session
 ) -> None:
     plan = _create(
-        act_as(learner), library, sub_chapter_ids=[str(library.sub_b.id), str(library.sub_c.id)]
+        act_as(learner), library, chapter_ids=[str(library.chapter_b.id), str(library.chapter_c.id)]
     )
     client = act_as(learner)
     b1, c1 = library.lessons[3].id, library.lessons[4].id
@@ -645,7 +645,7 @@ def test_followers_see_a_finished_plan(
 ) -> None:
     fan = make_user("Fan")
     act_as(fan).post(f"/v1/users/{learner.id}/follow")
-    plan = _create(act_as(learner), library, sub_chapter_ids=[str(library.sub_b.id)])
+    plan = _create(act_as(learner), library, chapter_ids=[str(library.chapter_b.id)])
 
     act_as(learner).put(f"/v1/learning-plans/{plan['id']}/lessons/{library.lessons[3].id}/done")
 

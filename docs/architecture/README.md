@@ -38,6 +38,11 @@ the system grows.
 - [`notifications.md`](./notifications.md) — the bell: which events ring it,
   why people's actions are written when they happen but calendar events and
   announcements are written lazily on read, and why closing keeps the row.
+- [`sections.md`](./sections.md) — the parts of a lesson's text (one per
+  heading) as database rows: how they are derived, why a section keeps its id
+  across a text replace and is retired rather than deleted, and how a
+  question's section comes from its source quotes while the question stays
+  listed per lesson.
 - [`lecture-pdf-ink.md`](./lecture-pdf-ink.md) — the official reference PDF a
   lesson carries alongside its lecture text, and per-learner freehand ink on
   it. Records why it is a separate table rather than a `DocumentVersion`
@@ -93,7 +98,7 @@ third exception: it sits directly above the list it writes into, on both
 platforms, and is gated on `me.data?.role === "admin"` like every other inline
 admin form.
 
-Library authoring (books, chapters, sub-chapters, lecture uploads) is the
+Library authoring (books, chapters, lecture uploads) is the
 **fourth exception, and web-only**: the four inline forms that used to live on
 `/learn/library` and `/learn/library/[bookId]` (gated on
 `me.data?.role === "admin"`) moved to new `/admin/library` and
@@ -101,7 +106,7 @@ Library authoring (books, chapters, sub-chapters, lecture uploads) is the
 for an admin browsing the same pages every learner uses put create/upload
 controls in front of people they were never meant for. The regular Library
 pages now hide them unconditionally — admin or not. The browsing components
-(book grid, chapter list, sub-chapter list, lesson list) are reused as-is via
+(book grid, chapter list, lesson list) are reused as-is via
 a `showAdminTools` prop rather than duplicated, so there is still exactly one
 copy of each form; it is just reached from `/admin/library` instead of
 rendered inline.

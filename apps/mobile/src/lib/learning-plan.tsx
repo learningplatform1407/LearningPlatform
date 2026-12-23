@@ -41,7 +41,7 @@ const PLAN_ERROR_CODES = [
   "plan_too_long",
   "start_in_past",
   "end_before_start",
-  "invalid_sub_chapters",
+  "invalid_chapters",
   "book_not_found",
 ] as const;
 
@@ -183,7 +183,7 @@ export function PlanLessonRow({
         <Text style={styles.meta}>
           {[
             showBook ? lesson.book_title : null,
-            lesson.sub_chapter_title,
+            lesson.chapter_title,
             t("plan.dayMinutes", { time: formatMinutes(lesson.estimated_minutes) }),
             lesson.done_source === "passed" ? t("plan.passed") : null,
           ]

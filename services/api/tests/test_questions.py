@@ -12,7 +12,6 @@ from app.books.models import Book
 from app.chapters.models import Chapter
 from app.documents.models import Document
 from app.main import app
-from app.sub_chapters.models import SubChapter
 from app.users.models import AccountSettings, Profile
 
 
@@ -569,7 +568,7 @@ def test_the_bank_tree_issues_a_fixed_number_of_queries_however_big_the_course(
     count_queries: Callable[[], Any],
 ) -> None:
     """The Question Bank tree walked the structure with a query per parent,
-    the same N+1 the Flashcards hub had: 1 + B + B*C + B*C*S round-trips on a
+    the same N+1 the Flashcards hub had: 1 + B + B*C round-trips on a
     page both platforms open on mount. Its per-lesson counts were already
     batched, so the structure was the only offender.
 
@@ -581,7 +580,7 @@ def test_the_bank_tree_issues_a_fixed_number_of_queries_however_big_the_course(
     db_session.add(Profile(id=owner, settings=AccountSettings(user_id=owner)))
     db_session.commit()
 
-    def grow(books: int, chapters: int, subs: int) -> None:
+    def grow(books: int, chapters: int, lessons: int) -> None:
         for b in range(books):
             book = Book(title=f"B{b}-{uuid4()}", order_index=b, created_by=owner)
             db_session.add(book)
@@ -592,21 +591,13 @@ def test_the_bank_tree_issues_a_fixed_number_of_queries_however_big_the_course(
                 )
                 db_session.add(chapter)
                 db_session.flush()
-                for sc in range(subs):
-                    sub = SubChapter(
-                        title=f"S{b}.{c}.{sc}",
-                        chapter_id=chapter.id,
-                        order_index=sc,
-                        created_by=owner,
-                    )
-                    db_session.add(sub)
-                    db_session.flush()
+                for lesson in range(lessons):
                     db_session.add(
                         Document(
-                            title=f"L{b}.{c}.{sc}",
+                            title=f"L{b}.{c}.{lesson}",
                             created_by=owner,
-                            sub_chapter_id=sub.id,
-                            order_index=0,
+                            chapter_id=chapter.id,
+                            order_index=lesson,
                         )
                     )
         db_session.commit()

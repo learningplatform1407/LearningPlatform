@@ -2,7 +2,7 @@
 
 import { lessonStatusLabel } from "@lp/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { BankTreeChapter, BankTreeLesson, BankTreeSubChapter } from "@lp/api-client";
+import type { BankTreeChapter, BankTreeLesson } from "@lp/api-client";
 import { computeLessonCompletionPercent } from "@lp/api-client";
 import Link from "next/link";
 import { useState } from "react";
@@ -346,12 +346,12 @@ function LessonAdminControls({ documentId, onDone }: { documentId: string; onDon
 }
 
 function LessonList({
-  subChapterId,
+  chapterId,
   isAdmin,
   invalidateKeys = [],
   lessonProgress,
 }: {
-  subChapterId: string;
+  chapterId: string;
   isAdmin: boolean;
   invalidateKeys?: unknown[][];
   lessonProgress: Map<string, BankTreeLesson>;
@@ -359,8 +359,8 @@ function LessonList({
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const documents = useQuery({
-    queryKey: ["documents", subChapterId],
-    queryFn: () => getBrowserApiClient().listDocuments(subChapterId),
+    queryKey: ["documents", chapterId],
+    queryFn: () => getBrowserApiClient().listDocuments(chapterId),
   });
 
   const [title, setTitle] = useState("");
@@ -393,13 +393,13 @@ function LessonList({
         mime_type: "application/pdf",
         size_bytes: file.size,
         checksum,
-        sub_chapter_id: subChapterId === "none" ? undefined : subChapterId,
+        chapter_id: chapterId === "none" ? undefined : chapterId,
       });
     },
     onSuccess: () => {
       setTitle("");
       setFile(null);
-      queryClient.invalidateQueries({ queryKey: ["documents", subChapterId] });
+      queryClient.invalidateQueries({ queryKey: ["documents", chapterId] });
       for (const key of invalidateKeys) {
         queryClient.invalidateQueries({ queryKey: key });
       }
@@ -452,7 +452,7 @@ function LessonList({
                 <LessonAdminControls
                   documentId={doc.id}
                   onDone={() =>
-                    queryClient.invalidateQueries({ queryKey: ["documents", subChapterId] })
+                    queryClient.invalidateQueries({ queryKey: ["documents", chapterId] })
                   }
                 />
               )}
@@ -504,63 +504,6 @@ function LessonList({
   );
 }
 
-function SubChapterRow({
-  subChapter,
-  subChapterNode,
-  chapterId,
-  isAdmin,
-  isExpanded,
-  onToggle,
-}: {
-  subChapter: { id: string; title: string; lesson_count: number };
-  subChapterNode: BankTreeSubChapter | undefined;
-  chapterId: string;
-  isAdmin: boolean;
-  isExpanded: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useI18n();
-  const lessonProgress = new Map<string, BankTreeLesson>(
-    subChapterNode?.lessons.map((lesson) => [lesson.id, lesson]),
-  );
-  return (
-    <li className="border-t border-border first:border-t-0">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={isExpanded}
-        className="flex w-full items-center gap-sm py-2.5 text-left"
-      >
-        <span
-          aria-hidden="true"
-          className={`text-lg leading-none font-semibold text-muted-foreground transition-transform ${isExpanded ? "rotate-90" : ""}`}
-        >
-          ›
-        </span>
-        <span className="flex-1 text-toc font-bold text-foreground">{subChapter.title}</span>
-        <span className="shrink-0 text-caption font-semibold text-muted-foreground">
-          {t("library.lessons", { count: subChapter.lesson_count })}
-        </span>
-      </button>
-      {subChapterNode && (
-        <div className="pb-2.5 pl-lg">
-          <ProgressBar percent={computeLessonCompletionPercent(subChapterNode)} />
-        </div>
-      )}
-      {isExpanded && (
-        <div className="pb-md pl-lg">
-          <LessonList
-            subChapterId={subChapter.id}
-            isAdmin={isAdmin}
-            invalidateKeys={[["sub-chapters", chapterId]]}
-            lessonProgress={lessonProgress}
-          />
-        </div>
-      )}
-    </li>
-  );
-}
-
 function ChapterRow({
   chapter,
   chapterNode,
@@ -569,7 +512,7 @@ function ChapterRow({
   isExpanded,
   onToggle,
 }: {
-  chapter: { id: string; title: string; sub_chapter_count: number };
+  chapter: { id: string; title: string; lesson_count: number };
   chapterNode: BankTreeChapter | undefined;
   bookId: string;
   isAdmin: boolean;
@@ -577,33 +520,9 @@ function ChapterRow({
   onToggle: () => void;
 }) {
   const { t } = useI18n();
-  const subChapterProgress = new Map<string, BankTreeSubChapter>(
-    chapterNode?.sub_chapters.map((subChapter) => [subChapter.id, subChapter]),
+  const lessonProgress = new Map<string, BankTreeLesson>(
+    chapterNode?.lessons.map((lesson) => [lesson.id, lesson]),
   );
-  const queryClient = useQueryClient();
-  const subChapters = useQuery({
-    queryKey: ["sub-chapters", chapter.id],
-    queryFn: () => getBrowserApiClient().listSubChapters(chapter.id),
-    enabled: isExpanded,
-  });
-
-  const [expandedSubChapterId, setExpandedSubChapterId] = useState<string | null>(null);
-  const [newSubChapterTitle, setNewSubChapterTitle] = useState("");
-  const [createError, setCreateError] = useState<string | null>(null);
-
-  const createSubChapterMutation = useMutation({
-    mutationFn: () =>
-      getBrowserApiClient().createSubChapter(chapter.id, { title: newSubChapterTitle }),
-    onSuccess: () => {
-      setNewSubChapterTitle("");
-      queryClient.invalidateQueries({ queryKey: ["sub-chapters", chapter.id] });
-      queryClient.invalidateQueries({ queryKey: ["chapters", bookId] });
-    },
-    onError: (err) => {
-      setCreateError(err instanceof Error ? err.message : t("book.createSubChapterFailed"));
-    },
-  });
-
   return (
     <li className="border-t border-border first:border-t-0">
       <button
@@ -620,7 +539,7 @@ function ChapterRow({
         </span>
         <span className="flex-1 text-toc font-bold text-foreground">{chapter.title}</span>
         <span className="shrink-0 text-caption font-semibold text-muted-foreground">
-          {t("library.subChapters", { count: chapter.sub_chapter_count })}
+          {t("library.lessons", { count: chapter.lesson_count })}
         </span>
       </button>
       {chapterNode && (
@@ -630,70 +549,12 @@ function ChapterRow({
       )}
       {isExpanded && (
         <div className="pb-md pl-lg">
-          {subChapters.isPending ? (
-            <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
-          ) : subChapters.isError ? (
-            <p role="alert" className="text-sm text-danger">
-              {t("book.loadSubChaptersFailed", { message: (subChapters.error as Error).message })}
-            </p>
-          ) : subChapters.data.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("book.noSubChapters")}</p>
-          ) : (
-            <ul>
-              {subChapters.data.map((subChapter) => (
-                <SubChapterRow
-                  key={subChapter.id}
-                  subChapter={subChapter}
-                  subChapterNode={subChapterProgress.get(subChapter.id)}
-                  chapterId={chapter.id}
-                  isAdmin={isAdmin}
-                  isExpanded={expandedSubChapterId === subChapter.id}
-                  onToggle={() =>
-                    setExpandedSubChapterId((current) =>
-                      current === subChapter.id ? null : subChapter.id,
-                    )
-                  }
-                />
-              ))}
-            </ul>
-          )}
-
-          {isAdmin && (
-            <form
-              className="mt-lg flex max-w-[24rem] flex-col gap-md border-t border-border pt-lg"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setCreateError(null);
-                createSubChapterMutation.mutate();
-              }}
-            >
-              <h3 className="label-caps">{t("book.newSubChapter")}</h3>
-              <label className="flex flex-col gap-1.5 text-toc font-semibold text-foreground">
-                {t("book.title")}
-                <input
-                  type="text"
-                  value={newSubChapterTitle}
-                  onChange={(event) => setNewSubChapterTitle(event.target.value)}
-                  required
-                  className="field"
-                />
-              </label>
-              {createError && (
-                <p role="alert" className="text-sm text-danger">
-                  {createError}
-                </p>
-              )}
-              <Button
-                type="submit"
-                disabled={createSubChapterMutation.isPending}
-                className="self-start"
-              >
-                {createSubChapterMutation.isPending
-                  ? t("book.creating")
-                  : t("book.createSubChapter")}
-              </Button>
-            </form>
-          )}
+          <LessonList
+            chapterId={chapter.id}
+            isAdmin={isAdmin}
+            invalidateKeys={[["chapters", bookId]]}
+            lessonProgress={lessonProgress}
+          />
         </div>
       )}
     </li>

@@ -87,6 +87,7 @@ def build_reveal(
         outcome=outcome,
         explanation=question.explanation,
         source_quotes=question.source_quotes or [],
+        section_id=question.section_id,
         options=[
             OptionResultSchema(
                 id=option["id"],

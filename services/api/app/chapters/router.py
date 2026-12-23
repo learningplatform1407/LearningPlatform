@@ -25,10 +25,10 @@ def read_chapters(
             book_id=chapter.book_id,
             title=chapter.title,
             order_index=chapter.order_index,
-            sub_chapter_count=sub_chapter_count,
+            lesson_count=lesson_count,
             created_at=chapter.created_at,
         )
-        for chapter, sub_chapter_count in list_chapters(db, book_id)
+        for chapter, lesson_count in list_chapters(db, book_id)
     ]
 
 
@@ -45,6 +45,6 @@ def create_chapter_route(
         book_id=chapter.book_id,
         title=chapter.title,
         order_index=chapter.order_index,
-        sub_chapter_count=0,
+        lesson_count=0,
         created_at=chapter.created_at,
     )

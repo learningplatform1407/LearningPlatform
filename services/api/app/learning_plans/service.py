@@ -44,7 +44,6 @@ from app.learning_plans.schemas import (
     PlanLessonResponse,
 )
 from app.progress.service import get_lesson_pass_state
-from app.sub_chapters.models import SubChapter
 
 
 @dataclass
@@ -53,8 +52,8 @@ class _Lesson:
     title: str
     book_id: uuid.UUID | None
     book_title: str | None
-    sub_chapter_id: uuid.UUID | None
-    sub_chapter_title: str | None
+    chapter_id: uuid.UUID | None
+    chapter_title: str | None
     minutes: int
 
 
@@ -74,7 +73,7 @@ def _no_study_days() -> ApiError:
 def _resolve_lessons(
     db: Session, user_id: uuid.UUID, request: LearningPlanRequest
 ) -> tuple[list[_Lesson], int]:
-    """The lessons of the chosen sub-chapters, each with its time estimate,
+    """The lessons of the chosen chapters, each with its time estimate,
     in the plan's order -- each book in its own order, the books one after
     another or mixed, as asked; and how many were left out for being passed
     already."""
@@ -85,32 +84,27 @@ def _resolve_lessons(
     if len(book_titles) != len(book_ids):
         raise ApiError(404, "book_not_found", "Book not found")
     book_position = {book_id: index for index, book_id in enumerate(book_ids)}
-    wanted = set(request.sub_chapter_ids)
-    sub_chapters = db.execute(
-        select(SubChapter.id, SubChapter.title, Chapter.book_id)
-        .join(Chapter, Chapter.id == SubChapter.chapter_id)
-        .where(SubChapter.id.in_(wanted), Chapter.book_id.in_(book_ids))
-        .order_by(Chapter.order_index, Chapter.created_at, SubChapter.order_index)
+    wanted = set(request.chapter_ids)
+    chapters = db.execute(
+        select(Chapter.id, Chapter.title, Chapter.book_id)
+        .where(Chapter.id.in_(wanted), Chapter.book_id.in_(book_ids))
+        .order_by(Chapter.order_index, Chapter.created_at)
     ).all()
-    if len(sub_chapters) != len(wanted):
-        raise ApiError(
-            422, "invalid_sub_chapters", "Every sub-chapter must belong to a chosen book"
-        )
-    if {row.book_id for row in sub_chapters} != set(book_ids):
-        raise ApiError(422, "empty_book", "Choose at least one sub-chapter from every book")
-    sub_chapters = sorted(sub_chapters, key=lambda row: book_position[row.book_id])  # stable
-    sub_chapter_order = {row.id: index for index, row in enumerate(sub_chapters)}
-    sub_chapter_info = {row.id: row for row in sub_chapters}
+    if len(chapters) != len(wanted):
+        raise ApiError(422, "invalid_chapters", "Every chapter must belong to a chosen book")
+    if {row.book_id for row in chapters} != set(book_ids):
+        raise ApiError(422, "empty_book", "Choose at least one chapter from every book")
+    chapters = sorted(chapters, key=lambda row: book_position[row.book_id])  # stable
+    chapter_order = {row.id: index for index, row in enumerate(chapters)}
+    chapter_info = {row.id: row for row in chapters}
 
     rows = db.execute(
-        select(
-            Document.id, Document.title, Document.sub_chapter_id, DocumentVersion.extracted_content
-        )
+        select(Document.id, Document.title, Document.chapter_id, DocumentVersion.extracted_content)
         .outerjoin(DocumentVersion, DocumentVersion.id == Document.current_version_id)
-        .where(Document.sub_chapter_id.in_(wanted))
+        .where(Document.chapter_id.in_(wanted))
         .order_by(Document.order_index, Document.created_at.desc())
     ).all()
-    rows = sorted(rows, key=lambda row: sub_chapter_order[row.sub_chapter_id])  # stable
+    rows = sorted(rows, key=lambda row: chapter_order[row.chapter_id])  # stable
 
     question_counts, passed = get_lesson_pass_state(db, user_id)
     by_book: list[list[_Lesson]] = [[] for _ in book_ids]
@@ -119,15 +113,15 @@ def _resolve_lessons(
         if request.skip_passed and row.id in passed:
             skipped += 1
             continue
-        sub_chapter = sub_chapter_info[row.sub_chapter_id]
-        by_book[book_position[sub_chapter.book_id]].append(
+        chapter = chapter_info[row.chapter_id]
+        by_book[book_position[chapter.book_id]].append(
             _Lesson(
                 document_id=row.id,
                 title=row.title,
-                book_id=sub_chapter.book_id,
-                book_title=book_titles[sub_chapter.book_id],
-                sub_chapter_id=row.sub_chapter_id,
-                sub_chapter_title=sub_chapter.title,
+                book_id=chapter.book_id,
+                book_title=book_titles[chapter.book_id],
+                chapter_id=row.chapter_id,
+                chapter_title=chapter.title,
                 minutes=estimate_minutes(
                     _as_dict(row.extracted_content), question_counts.get(row.id, 0)
                 ),
@@ -185,8 +179,8 @@ def _days(
                 title=lesson.title,
                 book_id=lesson.book_id,
                 book_title=lesson.book_title,
-                sub_chapter_id=lesson.sub_chapter_id,
-                sub_chapter_title=lesson.sub_chapter_title,
+                chapter_id=lesson.chapter_id,
+                chapter_title=lesson.chapter_title,
                 estimated_minutes=lesson.minutes,
                 done=source is not None,
                 done_source=DoneSource(source) if source is not None else None,
@@ -283,7 +277,7 @@ def create_plan(
         name=request.name,
         book_ids=[str(book_id) for book_id in request.book_ids],
         book_order=request.book_order,
-        sub_chapter_ids=[str(sub_chapter_id) for sub_chapter_id in request.sub_chapter_ids],
+        chapter_ids=[str(chapter_id) for chapter_id in request.chapter_ids],
         start_date=request.start_date,
         end_date=request.end_date,
         weekdays=weekdays_mask(request.weekdays),
@@ -534,13 +528,12 @@ def _response(
             select(
                 Document.id,
                 Document.title,
-                Document.sub_chapter_id,
-                SubChapter.title.label("sub_title"),
+                Document.chapter_id,
+                Chapter.title.label("chapter_title"),
                 Book.id.label("book_id"),
                 Book.title.label("book_title"),
             )
-            .outerjoin(SubChapter, SubChapter.id == Document.sub_chapter_id)
-            .outerjoin(Chapter, Chapter.id == SubChapter.chapter_id)
+            .outerjoin(Chapter, Chapter.id == Document.chapter_id)
             .outerjoin(Book, Book.id == Chapter.book_id)
             .where(Document.id.in_([lesson.document_id for lesson in lessons]))
         ).all()
@@ -551,8 +544,8 @@ def _response(
             title=details[lesson.document_id].title,
             book_id=details[lesson.document_id].book_id,
             book_title=details[lesson.document_id].book_title,
-            sub_chapter_id=details[lesson.document_id].sub_chapter_id,
-            sub_chapter_title=details[lesson.document_id].sub_title,
+            chapter_id=details[lesson.document_id].chapter_id,
+            chapter_title=details[lesson.document_id].chapter_title,
             minutes=lesson.estimated_minutes,
         )
         for lesson in lessons
@@ -564,7 +557,7 @@ def _response(
         name=plan.name,
         books=_books(db, [plan])[plan.id],
         book_order=BookOrder(plan.book_order),
-        sub_chapter_ids=[uuid.UUID(value) for value in plan.sub_chapter_ids],
+        chapter_ids=[uuid.UUID(value) for value in plan.chapter_ids],
         start_date=plan.start_date,
         end_date=plan.end_date,
         weekdays=mask_weekdays(plan.weekdays),

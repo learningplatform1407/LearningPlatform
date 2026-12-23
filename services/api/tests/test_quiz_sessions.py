@@ -11,7 +11,6 @@ from app.documents.models import Document
 from app.progress.models import QuestionProgress
 from app.questions.models import Question, QuestionTag, Tag
 from app.quizzes.models import QuizSession
-from app.sub_chapters.models import SubChapter
 from app.users.models import AccountSettings, Profile
 
 _AUTHOR_ID = uuid.uuid4()
@@ -24,30 +23,22 @@ def _ensure_author(db_session: Session) -> uuid.UUID:
     return _AUTHOR_ID
 
 
-def _make_chapter(
-    db_session: Session, *, sub_chapter_count: int
-) -> tuple[Chapter, list[SubChapter]]:
-    """A book with one chapter and N sub-chapters. `sub_chapter_count=0`
-    gives the empty-chapter case, which must resolve to zero lessons."""
+def _make_chapter(db_session: Session) -> Chapter:
+    """A book with one chapter and no lessons yet -- on its own, the
+    empty-chapter case, which must resolve to zero lessons."""
     author = _ensure_author(db_session)
     book = Book(title="Book", created_by=author)
     db_session.add(book)
     db_session.flush()
     chapter = Chapter(book_id=book.id, title="Chapter", created_by=author)
     db_session.add(chapter)
-    db_session.flush()
-    sub_chapters = [
-        SubChapter(chapter_id=chapter.id, title=f"Sub {index}", created_by=author)
-        for index in range(sub_chapter_count)
-    ]
-    db_session.add_all(sub_chapters)
     db_session.commit()
-    return chapter, sub_chapters
+    return chapter
 
 
-def _make_lesson(db_session: Session, *, sub_chapter_id: uuid.UUID | None = None) -> Document:
+def _make_lesson(db_session: Session, *, chapter_id: uuid.UUID | None = None) -> Document:
     document = Document(
-        title="Lesson", created_by=_ensure_author(db_session), sub_chapter_id=sub_chapter_id
+        title="Lesson", created_by=_ensure_author(db_session), chapter_id=chapter_id
     )
     db_session.add(document)
     db_session.commit()
@@ -216,10 +207,10 @@ def test_a_repeated_tag_id_is_harmless(authed_client: TestClient, db_session: Se
 def test_selecting_a_chapter_unions_every_lesson_beneath_it(
     authed_client: TestClient, db_session: Session
 ) -> None:
-    # Topics OR: a chapter pulls in the lessons of all of its sub-chapters.
-    chapter, sub_chapters = _make_chapter(db_session, sub_chapter_count=2)
-    first = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
-    second = _make_lesson(db_session, sub_chapter_id=sub_chapters[1].id)
+    # Topics OR: a chapter pulls in every lesson in it.
+    chapter = _make_chapter(db_session)
+    first = _make_lesson(db_session, chapter_id=chapter.id)
+    second = _make_lesson(db_session, chapter_id=chapter.id)
     _make_question(db_session, prompt="First lesson", document_id=first.id)
     _make_question(db_session, prompt="Second lesson", document_id=second.id)
     _make_question(db_session, prompt="Unrelated")
@@ -237,15 +228,14 @@ def test_a_lesson_is_reachable_from_every_level_above_it(
     authed_client: TestClient, db_session: Session
 ) -> None:
     # A question binds to a lesson and only a lesson (questions.document_id).
-    # It has no sub_chapter_id or chapter_id of its own — it becomes reachable
-    # from those levels because the server expands them down to lessons.
-    chapter, sub_chapters = _make_chapter(db_session, sub_chapter_count=1)
-    lesson = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
+    # It has no chapter_id of its own — it becomes reachable from the chapter
+    # because the server expands a chapter down to its lessons.
+    chapter = _make_chapter(db_session)
+    lesson = _make_lesson(db_session, chapter_id=chapter.id)
     _make_question(db_session, prompt="Only question", document_id=lesson.id)
 
     for params in (
         {"chapter_ids": [str(chapter.id)]},
-        {"sub_chapter_ids": [str(sub_chapters[0].id)]},
         {"document_ids": [str(lesson.id)]},
     ):
         count = authed_client.get("/v1/quiz-sessions/available-count", params=params)
@@ -258,8 +248,8 @@ def test_overlapping_topic_levels_do_not_double_count(
     # Selecting a chapter AND a lesson inside it describes the same question
     # twice. resolve_topic_documents unions into a set, so it is drawn once —
     # otherwise unique(session_id, question_id) would blow up at insert.
-    chapter, sub_chapters = _make_chapter(db_session, sub_chapter_count=1)
-    lesson = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
+    chapter = _make_chapter(db_session)
+    lesson = _make_lesson(db_session, chapter_id=chapter.id)
     _make_question(db_session, prompt="Counted once", document_id=lesson.id)
 
     both = {"chapter_ids": [str(chapter.id)], "document_ids": [str(lesson.id)]}
@@ -281,7 +271,7 @@ def test_an_empty_chapter_matches_nothing_rather_than_everything(
 ) -> None:
     # The resolved lesson list is empty, which must mean "no questions" — not
     # "no filter". Treating [] as absent would hand over the entire bank.
-    chapter, _ = _make_chapter(db_session, sub_chapter_count=0)
+    chapter = _make_chapter(db_session)
     _make_question(db_session, prompt="Some other question")
 
     count = authed_client.get(
@@ -302,9 +292,9 @@ def test_topic_and_tag_axes_and_together(authed_client: TestClient, db_session: 
     treatment = Tag(slug="treatment", label="Treatment")
     db_session.add(treatment)
     db_session.flush()
-    chapter, sub_chapters = _make_chapter(db_session, sub_chapter_count=2)
-    cardio = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
-    pharma = _make_lesson(db_session, sub_chapter_id=sub_chapters[1].id)
+    chapter = _make_chapter(db_session)
+    cardio = _make_lesson(db_session, chapter_id=chapter.id)
+    pharma = _make_lesson(db_session, chapter_id=chapter.id)
     _make_question(db_session, prompt="Cardio treatment", document_id=cardio.id, tags=[treatment])
     _make_question(db_session, prompt="Pharma treatment", document_id=pharma.id, tags=[treatment])
     _make_question(db_session, prompt="Cardio diagnosis", document_id=cardio.id)
@@ -813,17 +803,17 @@ def test_immediate_answers_are_not_double_counted_at_submit(
 def test_bank_tree_counts_roll_up_and_track_answers(
     authed_client: TestClient, db_session: Session
 ) -> None:
-    chapter, sub_chapters = _make_chapter(db_session, sub_chapter_count=1)
-    lesson = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
+    chapter = _make_chapter(db_session)
+    lesson = _make_lesson(db_session, chapter_id=chapter.id)
     first = _make_question(db_session, prompt="One", document_id=lesson.id)
     _make_question(db_session, prompt="Two", document_id=lesson.id)
 
     tree = authed_client.get("/v1/question-bank/tree").json()
     book = tree["books"][0]
-    lesson_node = book["chapters"][0]["sub_chapters"][0]["lessons"][0]
+    lesson_node = book["chapters"][0]["lessons"][0]
     assert lesson_node["question_count"] == 2
     assert lesson_node["answered_count"] == 0
-    # Totals sum upward through sub-chapter, chapter and book.
+    # Totals sum upward through chapter and book.
     assert book["chapters"][0]["question_count"] == 2
     assert book["question_count"] == 2
     assert book["chapters"][0]["id"] == str(chapter.id)
@@ -837,8 +827,8 @@ def test_bank_tree_counts_roll_up_and_track_answers(
 def test_bank_tree_outcome_and_points_roll_up(
     authed_client: TestClient, db_session: Session
 ) -> None:
-    chapter, sub_chapters = _make_chapter(db_session, sub_chapter_count=1)
-    lesson = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
+    chapter = _make_chapter(db_session)
+    lesson = _make_lesson(db_session, chapter_id=chapter.id)
     right = _make_question(db_session, prompt="Right one", document_id=lesson.id)
     wrong = _make_question(db_session, prompt="Wrong one", document_id=lesson.id)
     _make_question(db_session, prompt="Never answered", document_id=lesson.id)
@@ -848,7 +838,7 @@ def test_bank_tree_outcome_and_points_roll_up(
 
     tree = authed_client.get("/v1/question-bank/tree").json()
     book = tree["books"][0]
-    lesson_node = book["chapters"][0]["sub_chapters"][0]["lessons"][0]
+    lesson_node = book["chapters"][0]["lessons"][0]
 
     assert lesson_node["question_count"] == 3
     assert lesson_node["answered_count"] == 2
@@ -858,10 +848,9 @@ def test_bank_tree_outcome_and_points_roll_up(
     assert lesson_node["points_awarded"] == 4
     assert lesson_node["points_possible"] == 8
 
-    # The breakdown rolls up through sub-chapter, chapter and book exactly
-    # like question_count/answered_count already do.
+    # The breakdown rolls up through chapter and book exactly like
+    # question_count/answered_count already do.
     for node in (
-        book["chapters"][0]["sub_chapters"][0],
         book["chapters"][0],
         book,
     ):
@@ -877,8 +866,8 @@ def test_bank_tree_lesson_completion_threshold(
     # Five questions so 4/5 = 0.80 lands exactly on the threshold (>=), and
     # 3/4 = 0.75 lands just under it — the two cases that actually exercise
     # the boundary rather than an obviously-above/obviously-below score.
-    chapter, sub_chapters = _make_chapter(db_session, sub_chapter_count=1)
-    lesson = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
+    chapter = _make_chapter(db_session)
+    lesson = _make_lesson(db_session, chapter_id=chapter.id)
     questions = [_make_question(db_session, document_id=lesson.id) for _ in range(5)]
 
     for question in questions[:3]:
@@ -890,7 +879,7 @@ def test_bank_tree_lesson_completion_threshold(
     )
 
     tree = authed_client.get("/v1/question-bank/tree").json()
-    lesson_node = tree["books"][0]["chapters"][0]["sub_chapters"][0]["lessons"][0]
+    lesson_node = tree["books"][0]["chapters"][0]["lessons"][0]
     assert lesson_node["answered_count"] == 4
     assert lesson_node["correct_count"] == 3
     assert lesson_node["eligible_lesson_count"] == 1
@@ -902,7 +891,7 @@ def test_bank_tree_lesson_completion_threshold(
     )
 
     tree = authed_client.get("/v1/question-bank/tree").json()
-    lesson_node = tree["books"][0]["chapters"][0]["sub_chapters"][0]["lessons"][0]
+    lesson_node = tree["books"][0]["chapters"][0]["lessons"][0]
     # 4/5 = 0.80, exactly the threshold — ">=" must count this as completed.
     assert lesson_node["answered_count"] == 5
     assert lesson_node["correct_count"] == 4
@@ -912,38 +901,35 @@ def test_bank_tree_lesson_completion_threshold(
 def test_bank_tree_lesson_with_no_questions_is_not_eligible(
     authed_client: TestClient, db_session: Session
 ) -> None:
-    chapter, sub_chapters = _make_chapter(db_session, sub_chapter_count=1)
-    empty_lesson = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
-    answered_lesson = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
+    chapter = _make_chapter(db_session)
+    empty_lesson = _make_lesson(db_session, chapter_id=chapter.id)
+    answered_lesson = _make_lesson(db_session, chapter_id=chapter.id)
     question = _make_question(db_session, document_id=answered_lesson.id)
     authed_client.post(
         f"/v1/question-bank/{question.id}/answers", json={"selected_option_ids": ["a"]}
     )
 
     tree = authed_client.get("/v1/question-bank/tree").json()
-    lessons = {
-        node["id"]: node for node in tree["books"][0]["chapters"][0]["sub_chapters"][0]["lessons"]
-    }
+    lessons = {node["id"]: node for node in tree["books"][0]["chapters"][0]["lessons"]}
     assert lessons[str(empty_lesson.id)]["eligible_lesson_count"] == 0
     assert lessons[str(empty_lesson.id)]["completed_lesson_count"] == 0
     assert lessons[str(answered_lesson.id)]["eligible_lesson_count"] == 1
     assert lessons[str(answered_lesson.id)]["completed_lesson_count"] == 1
 
     # The lesson with no questions is excluded from both the numerator and
-    # the denominator at every ancestor — a sub-chapter with one completed,
+    # the denominator at every ancestor — a chapter with one completed,
     # eligible lesson and one ineligible one rolls up to 1/1, not 1/2.
-    sub_chapter_node = tree["books"][0]["chapters"][0]["sub_chapters"][0]
-    for node in (sub_chapter_node, tree["books"][0]["chapters"][0], tree["books"][0]):
+    for node in (tree["books"][0]["chapters"][0], tree["books"][0]):
         assert node["eligible_lesson_count"] == 1
         assert node["completed_lesson_count"] == 1
 
 
-def test_bank_tree_completed_lesson_count_rolls_up_across_sub_chapters(
+def test_bank_tree_completed_lesson_count_rolls_up_across_lessons(
     authed_client: TestClient, db_session: Session
 ) -> None:
-    chapter, sub_chapters = _make_chapter(db_session, sub_chapter_count=2)
-    completed_lesson = _make_lesson(db_session, sub_chapter_id=sub_chapters[0].id)
-    incomplete_lesson = _make_lesson(db_session, sub_chapter_id=sub_chapters[1].id)
+    chapter = _make_chapter(db_session)
+    completed_lesson = _make_lesson(db_session, chapter_id=chapter.id)
+    incomplete_lesson = _make_lesson(db_session, chapter_id=chapter.id)
     good_question = _make_question(db_session, document_id=completed_lesson.id)
     bad_question = _make_question(db_session, document_id=incomplete_lesson.id)
     authed_client.post(
@@ -1010,10 +996,10 @@ def test_bank_tree_unassigned_outcome_and_points(
     assert tree["unassigned_points_possible"] == 4
 
 
-def test_bank_tree_lists_lessons_with_no_sub_chapter_separately(
+def test_bank_tree_lists_lessons_with_no_chapter_separately(
     authed_client: TestClient, db_session: Session
 ) -> None:
-    lesson = _make_lesson(db_session)  # no sub_chapter_id — the Uncategorized bucket
+    lesson = _make_lesson(db_session)  # no chapter_id — the Uncategorized bucket
     _make_question(db_session, document_id=lesson.id)
 
     tree = authed_client.get("/v1/question-bank/tree").json()
