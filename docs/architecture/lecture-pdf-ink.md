@@ -216,6 +216,16 @@ fraction of a pixel too wide, which is a scrollbar. The clients derive the
 margin's size in page units from that rounded pixel width rather than from the
 nominal 25%, so a point on the page maps to the coordinate it always had.
 
+**The rounding happens once, at fit-width, and zoom scales the result.** Both
+readers divide the column's own width and then multiply page, margins and gap
+by the zoom, rather than re-dividing the zoomed width at each step. Web used to
+do the latter, which left the column only _nearly_ proportional: a 900px column
+gives a 449px page at 75% against 600px at 100%, 1.3px more than the ratio, and
+twenty pages of that is a 37px error in any scroll offset scaled by the ratio —
+which is exactly what §6.2.3 scales. It also moved `marginFraction` slightly
+per zoom level, so the same stored `x` landed in a slightly different place
+depending on how far the reader had zoomed in.
+
 **One definition, not two.** The fraction and the page/margin division live in
 `packages/ui/src/learn/pdf-layout.ts` (`MARGIN_FRACTION`, `pdfPageLayout`), which
 both readers import. They used to be a literal in each client with a comment

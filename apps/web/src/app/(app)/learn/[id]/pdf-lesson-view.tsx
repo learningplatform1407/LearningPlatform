@@ -376,14 +376,24 @@ export function PdfLessonView({
   // its place next to the words at every zoom and on every screen, and every
   // mark already made on a page is untouched by turning margins on. Only
   // highlights stay clamped to the sheet, because they anchor to words.
-  const { pageWidth, marginWidth } = pdfPageLayout(Math.round((columnWidth * zoom) / 100), margins);
-  // The gap below each page scales with the zoom, as the pages do. Not
-  // decoration: a gap that stayed 16px while the pages grew would make the
-  // column only *nearly* proportional, and re-anchoring the vertical scroll
-  // by the zoom ratio would then be out by every gap above the reader -- a
-  // few hundred pixels twenty pages in. Mobile's PAGE_GAP scales for the
-  // same reason.
-  const gap = (PAGE_GAP * zoom) / 100;
+  // Laid out **once at fit-width** and then scaled, which is how mobile's
+  // `pageBox` does it, rather than re-dividing the zoomed width at each step.
+  // Rounding the margins to whole pixels is what makes page + margins exactly
+  // the column at 100% (anything over is a scrollbar on every lesson), but
+  // rounding again at every zoom made the column only *nearly* proportional:
+  // a 900px column gives a 449px page at 75% and a 600px one at 100%, which
+  // is 1.3px more than the ratio, and twenty pages of that is a 37px error in
+  // any scroll offset scaled by the ratio. Scaling one rounded layout keeps
+  // the column exactly proportional, so the re-anchoring above is exact --
+  // and keeps `marginFraction` identical at every zoom, so a stored `x` maps
+  // to the same place whatever the reader has zoomed to.
+  const scale = zoom / 100;
+  const fit = pdfPageLayout(columnWidth, margins);
+  const pageWidth = fit.pageWidth * scale;
+  const marginWidth = fit.marginWidth * scale;
+  // The gap scales with the pages for the same reason: one that stayed 16px
+  // while they grew would put the column's stride off the ratio again.
+  const gap = PAGE_GAP * scale;
 
   return (
     // Zoomed past the column, the pages scroll sideways inside it rather

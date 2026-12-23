@@ -35,6 +35,27 @@ describe("pdfPageLayout", () => {
     expect(pdfPageLayout(-5).pageWidth).toBe(0);
   });
 
+  it("stays proportional when one fit-width layout is scaled by a zoom", () => {
+    // Both readers round *once*, here, and multiply by the zoom; neither
+    // re-divides the zoomed width. That is what keeps a column exactly
+    // proportional, which is what lets a scroll offset be re-anchored by the
+    // zoom ratio (zoomAnchoredOffset) and lands on the same place.
+    // Re-dividing instead gives a 449px page at 75% of a 900px column against
+    // 600px at 100% -- 1.3px off the ratio, and twenty pages of that is 37px.
+    const fit = pdfPageLayout(900);
+    for (const zoom of [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3]) {
+      const scaled = {
+        pageWidth: fit.pageWidth * zoom,
+        marginWidth: fit.marginWidth * zoom,
+      };
+      const row = scaled.pageWidth + 2 * scaled.marginWidth;
+      expect(row).toBeCloseTo(900 * zoom, 9);
+      // And the fraction a stored `x` is read back against never moves, so a
+      // mark made at 3x is in the same place at fit-width.
+      expect(scaled.marginWidth / scaled.pageWidth).toBeCloseTo(fit.marginFraction, 12);
+    }
+  });
+
   it("leaves room to write: a margin is wide enough for a word beside the text", () => {
     // The reason this fraction exists. At a phone's column a margin used to
     // come out around 48pt, which is a tick rather than a note; the guard is
