@@ -22,14 +22,14 @@ from app.learning_plans.constants import BookOrder, PlanStatus
 
 class LearningPlan(Base):
     """A learner's schedule for working through parts of one or more books:
-    the lessons of the sub-chapters they chose, spread over the weekdays they
+    the lessons of the chapters they chose, spread over the weekdays they
     study between two dates (docs/architecture/learning-plans.md).
 
     One active plan per learner -- the partial unique index -- with finished
     and abandoned ones kept as history. `weekdays` is a bitmask, Monday bit 0.
     `base_daily_minutes` is the load per study day the plan started with, the
     yardstick for calling the days left "heavy" after falling behind.
-    `book_ids` (in the order chosen) and `sub_chapter_ids` record the choice
+    `book_ids` (in the order chosen) and `chapter_ids` record the choice
     itself, beyond the lessons it resolved to then; they are plain ids, not
     foreign keys, so deleting a book takes its lessons out of the plan (they
     cascade) but leaves the plan. `book_order` says how the books were laid
@@ -63,7 +63,7 @@ class LearningPlan(Base):
     name: Mapped[str | None] = mapped_column(String, default=None)
     book_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     book_order: Mapped[str] = mapped_column(String, default=BookOrder.PARALLEL)
-    sub_chapter_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    chapter_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
     weekdays: Mapped[int] = mapped_column(SmallInteger)

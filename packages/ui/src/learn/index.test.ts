@@ -204,23 +204,24 @@ describe("lessonNeighbours", () => {
       {
         chapters: [
           {
-            sub_chapters: [{ lessons: [lesson("a1")] }, { lessons: [lesson("a2"), lesson("a3")] }],
+            lessons: [lesson("a1"), lesson("a2"), lesson("a3")],
           },
-          { sub_chapters: [{ lessons: [] }, { lessons: [lesson("a4")] }] },
+          { lessons: [] },
+          { lessons: [lesson("a4")] },
         ],
       },
-      { chapters: [{ sub_chapters: [{ lessons: [lesson("b1")] }] }] },
+      { chapters: [{ lessons: [lesson("b1")] }] },
     ],
   };
 
-  it("finds the lessons either side within a sub-chapter", () => {
+  it("finds the lessons either side within a chapter", () => {
     expect(lessonNeighbours(tree, "a2")).toEqual({
       previous: { id: "a1", title: "Lesson a1" },
       next: { id: "a3", title: "Lesson a3" },
     });
   });
 
-  it("crosses into the next chapter, skipping empty sub-chapters", () => {
+  it("crosses into the next chapter, skipping empty chapters", () => {
     expect(lessonNeighbours(tree, "a3").next).toEqual({ id: "a4", title: "Lesson a4" });
     expect(lessonNeighbours(tree, "a4").previous).toEqual({ id: "a3", title: "Lesson a3" });
   });

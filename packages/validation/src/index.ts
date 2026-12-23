@@ -157,12 +157,12 @@ export const challengeResponseSchema = z.object({
 export const planBookOrderSchema = z.enum(["parallel", "sequential"]);
 
 /** What a learner chooses in the plan wizard. `book_ids` are in the order
- * chosen, each with at least one of `sub_chapter_ids`. Dates are YYYY-MM-DD;
+ * chosen, each with at least one of `chapter_ids`. Dates are YYYY-MM-DD;
  * `weekdays` run 0 (Monday) to 6 (Sunday). */
 export const learningPlanRequestSchema = z.object({
   book_ids: z.array(z.string()).min(1).max(10),
   book_order: planBookOrderSchema,
-  sub_chapter_ids: z.array(z.string()).min(1),
+  chapter_ids: z.array(z.string()).min(1),
   start_date: z.string(),
   end_date: z.string(),
   weekdays: z.array(z.number().int().min(0).max(6)).min(1),
@@ -189,8 +189,8 @@ const planLessonSchema = z.object({
   // Null once the lesson's book is deleted (the lesson stays, uncategorised).
   book_id: z.string().nullable(),
   book_title: z.string().nullable(),
-  sub_chapter_id: z.string().nullable(),
-  sub_chapter_title: z.string().nullable(),
+  chapter_id: z.string().nullable(),
+  chapter_title: z.string().nullable(),
   estimated_minutes: z.number(),
   done: z.boolean(),
   done_source: z.enum(["manual", "passed"]).nullable(),
@@ -224,7 +224,7 @@ export const learningPlanResponseSchema = z.object({
   // The plan's books still in the library, in the order chosen.
   books: z.array(planBookSchema),
   book_order: planBookOrderSchema,
-  sub_chapter_ids: z.array(z.string()),
+  chapter_ids: z.array(z.string()),
   start_date: z.string(),
   end_date: z.string(),
   weekdays: z.array(z.number()),
@@ -300,12 +300,6 @@ export const chapterSummarySchema = z.object({
   title: z.string(),
 });
 
-export const subChapterSummarySchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  chapter: chapterSummarySchema,
-});
-
 export const lecturePdfStatusSchema = z.enum(["processing", "ready", "failed"]);
 
 /** `storage_path` is what the client resolves to a signed URL and hands to
@@ -321,6 +315,17 @@ export const lecturePdfResponseSchema = z.object({
   page_count: z.number(),
 });
 
+/** One part of a lesson's text: a heading and the blocks up to the next
+ * one (`end_block` exclusive). `title` is null for the untitled opening
+ * section -- text before the first heading. */
+export const lessonSectionSchema = z.object({
+  id: z.string(),
+  position: z.number(),
+  title: z.string().nullable(),
+  start_block: z.number(),
+  end_block: z.number(),
+});
+
 export const documentResponseSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -328,10 +333,14 @@ export const documentResponseSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   current_version: documentVersionResponseSchema.nullable(),
-  sub_chapter: subChapterSummarySchema.nullable().optional(),
+  /** Where the lesson sits in the library; null when uncategorized. */
+  chapter: chapterSummarySchema.nullable().optional(),
   /** null means this lesson has no reference PDF attached -- hide the
    * PDF/Text toggle entirely in that case. */
   lecture_pdf: lecturePdfResponseSchema.nullable().optional(),
+  /** The lesson's sections in reading order; empty until its text is
+   * ready, absent from an older API. */
+  sections: z.array(lessonSectionSchema).optional(),
 });
 
 export const documentSummaryResponseSchema = z.object({
@@ -358,7 +367,7 @@ export const documentCreateRequestSchema = z.object({
   mime_type: z.literal("application/pdf"),
   size_bytes: z.number(),
   checksum: z.string(),
-  sub_chapter_id: z.string().nullable().optional(),
+  chapter_id: z.string().nullable().optional(),
 });
 
 /** Replaces a lesson's lecture text -- highlights/margin-notes on unchanged
@@ -394,7 +403,7 @@ export const chapterResponseSchema = z.object({
   book_id: z.string(),
   title: z.string(),
   order_index: z.number(),
-  sub_chapter_count: z.number(),
+  lesson_count: z.number(),
   created_at: z.string(),
 });
 
@@ -411,19 +420,6 @@ export const bookResponseSchema = z.object({
 });
 
 export const bookCreateRequestSchema = z.object({
-  title: z.string(),
-});
-
-export const subChapterResponseSchema = z.object({
-  id: z.string(),
-  chapter_id: z.string(),
-  title: z.string(),
-  order_index: z.number(),
-  lesson_count: z.number(),
-  created_at: z.string(),
-});
-
-export const subChapterCreateRequestSchema = z.object({
   title: z.string(),
 });
 
@@ -546,20 +542,12 @@ const flashcardSummaryLessonSchema = z.object({
   new_count: z.number(),
 });
 
-const flashcardSummarySubChapterSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  due_count: z.number(),
-  new_count: z.number(),
-  lessons: z.array(flashcardSummaryLessonSchema),
-});
-
 const flashcardSummaryChapterSchema = z.object({
   id: z.string(),
   title: z.string(),
   due_count: z.number(),
   new_count: z.number(),
-  sub_chapters: z.array(flashcardSummarySubChapterSchema),
+  lessons: z.array(flashcardSummaryLessonSchema),
 });
 
 const flashcardSummaryBookSchema = z.object({
@@ -617,18 +605,11 @@ export const reviewSummaryLessonSchema = z.object({
   due_count: z.number(),
 });
 
-export const reviewSummarySubChapterSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  due_count: z.number(),
-  lessons: z.array(reviewSummaryLessonSchema),
-});
-
 export const reviewSummaryChapterSchema = z.object({
   id: z.string(),
   title: z.string(),
   due_count: z.number(),
-  sub_chapters: z.array(reviewSummarySubChapterSchema),
+  lessons: z.array(reviewSummaryLessonSchema),
 });
 
 export const reviewSummaryBookSchema = z.object({
@@ -768,6 +749,8 @@ export const questionResponseSchema = z.object({
   rationales: z.record(z.string(), z.string()),
   explanation: z.string().nullable(),
   source_quotes: z.array(z.string()),
+  /** The section the first source quote sits in; derived by the API. */
+  section_id: z.string().nullable().optional(),
   difficulty: questionDifficultySchema,
   status: questionStatusSchema,
   created_by: z.string(),

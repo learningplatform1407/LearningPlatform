@@ -10,7 +10,6 @@ export const bank = {
   answeredOf: "{answered} of {total} answered",
   noLessonQuestions: "No questions for this lesson yet.",
   noLessons: "No lessons.",
-  noSubChapters: "No sub-chapters.",
   noChapters: "No chapters.",
   loadFailed: "Failed to load the question bank.",
   overall: "Overall",

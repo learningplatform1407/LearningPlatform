@@ -56,17 +56,11 @@ const TREE = {
       chapters: [
         {
           ...node("c1", "Foundations"),
-          sub_chapters: [
-            {
-              ...node("s1", "Cognition"),
-              lessons: [node("d1", "Memory", true), node("d2", "Attention")],
-            },
-            { ...node("s2", "Emotion"), lessons: [node("d3", "Stress")] },
-          ],
+          lessons: [node("d1", "Memory", true), node("d2", "Attention"), node("d3", "Stress")],
         },
         {
           ...node("c2", "Development"),
-          sub_chapters: [{ ...node("s3", "Childhood"), lessons: [node("d4", "Play")] }],
+          lessons: [node("d4", "Play")],
         },
       ],
     },
@@ -75,7 +69,7 @@ const TREE = {
       chapters: [
         {
           ...node("c3", "Cells"),
-          sub_chapters: [{ ...node("s4", "Membranes"), lessons: [node("d5", "Transport")] }],
+          lessons: [node("d5", "Transport")],
         },
       ],
     },
@@ -100,8 +94,8 @@ const PREVIEW = {
           title: "Attention",
           book_id: "b1",
           book_title: "Psychology",
-          sub_chapter_id: "s1",
-          sub_chapter_title: "Cognition",
+          chapter_id: "c1",
+          chapter_title: "Foundations",
           estimated_minutes: 20,
           done: false,
           done_source: null,
@@ -117,8 +111,8 @@ const PREVIEW = {
           title: "Stress",
           book_id: "b1",
           book_title: "Psychology",
-          sub_chapter_id: "s2",
-          sub_chapter_title: "Emotion",
+          chapter_id: "c1",
+          chapter_title: "Foundations",
           estimated_minutes: 20,
           done: false,
           done_source: null,
@@ -152,14 +146,10 @@ beforeEach(() => {
 async function throughToPreview(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("button", { name: /Psychology/ }));
   await user.click(screen.getByRole("button", { name: "Next" }));
-  expect(screen.getByText("Step 2 of 5")).toBeInTheDocument();
-  await user.click(screen.getByRole("checkbox", { name: /Foundations/ }));
-  await user.click(screen.getByRole("button", { name: "Next" }));
-  // The chosen chapter's sub-chapters start ticked; the other chapter's aren't offered.
-  expect(screen.getByRole("checkbox", { name: /Cognition/ })).toBeChecked();
-  expect(screen.getByRole("checkbox", { name: /Emotion/ })).toBeChecked();
-  expect(screen.queryByRole("checkbox", { name: /Childhood/ })).not.toBeInTheDocument();
+  expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
+  // A chapter's passed lessons are counted beside it.
   expect(screen.getByText("1 passed")).toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: /Foundations/ }));
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.click(screen.getByRole("button", { name: "4 weeks" }));
   expect(screen.getByText("Ends on Nov 8")).toBeInTheDocument();
@@ -180,7 +170,7 @@ test("the wizard walks topic to days, previews, and creates the plan", async () 
     expect(previewLearningPlan).toHaveBeenLastCalledWith({
       book_ids: ["b1"],
       book_order: "parallel",
-      sub_chapter_ids: ["s1", "s2"],
+      chapter_ids: ["c1"],
       start_date: TODAY,
       end_date: "2026-11-08",
       weekdays: [0, 2, 4],
@@ -257,15 +247,14 @@ test("several books can share a plan, one after another in the order picked", as
   expect(screen.getByText("Choose at least one chapter from every book.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   await user.click(screen.getByRole("checkbox", { name: /Cells/ }));
-  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
 
-  expect(screen.getByRole("heading", { name: "Biology · Cells" })).toBeInTheDocument();
   await waitFor(() =>
     expect(previewLearningPlan).toHaveBeenLastCalledWith(
       expect.objectContaining({
         book_ids: ["b2", "b1"],
         book_order: "sequential",
-        sub_chapter_ids: ["s4", "s1", "s2"],
+        chapter_ids: ["c1", "c3"],
       }),
     ),
   );

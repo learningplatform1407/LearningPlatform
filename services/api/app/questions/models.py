@@ -34,6 +34,14 @@ class Question(Base):
     # after the lecture text is replaced, as long as the sentence survives.
     # Part of the answer key -- only returned once the question is checked.
     source_quotes: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Which part of the lesson the answer comes from: the section holding the
+    # first source quote, worked out by app/sections/service.py::place_question
+    # and never written directly. The question still belongs to its lesson
+    # (`document_id`), which is how everything lists it; this only says where
+    # in the lesson. Revealed with the quotes, never before.
+    section_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sections.id", ondelete="SET NULL"), default=None
+    )
     difficulty: Mapped[str] = mapped_column(String, default="medium")
     status: Mapped[str] = mapped_column(String, default="draft")
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))

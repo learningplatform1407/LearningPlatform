@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DocumentVersionResponse(BaseModel):
@@ -23,14 +23,6 @@ class ChapterSummary(BaseModel):
     title: str
 
 
-class SubChapterSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    title: str
-    chapter: ChapterSummary
-
-
 class LecturePdfResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -38,6 +30,19 @@ class LecturePdfResponse(BaseModel):
     error_message: str | None
     storage_path: str
     page_count: int
+
+
+class SectionResponse(BaseModel):
+    """One part of the lesson's text (app/sections): a heading and the blocks
+    up to the next one. `title` is None for the untitled opening section."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    position: int
+    title: str | None
+    start_block: int
+    end_block: int
 
 
 class DocumentResponse(BaseModel):
@@ -49,8 +54,11 @@ class DocumentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     current_version: DocumentVersionResponse | None
-    sub_chapter: SubChapterSummary | None = None
+    # Where the lesson sits in the library; None for an uncategorized lesson.
+    chapter: ChapterSummary | None = None
     lecture_pdf: LecturePdfResponse | None = None
+    # The lesson's sections in reading order; empty until its text is ready.
+    sections: list[SectionResponse] = Field(default_factory=list)
 
 
 class DocumentSummaryResponse(BaseModel):
@@ -79,7 +87,7 @@ class DocumentCreateRequest(BaseModel):
     mime_type: Literal["application/pdf"]
     size_bytes: int
     checksum: str
-    sub_chapter_id: UUID | None = None
+    chapter_id: UUID | None = None
 
 
 class ReplaceLectureTextRequest(BaseModel):

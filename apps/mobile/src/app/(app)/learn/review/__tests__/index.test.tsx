@@ -38,14 +38,7 @@ test("shows the total due count and each book collapsed by default", async () =>
             id: "c1",
             title: "Chapter 1",
             due_count: 3,
-            sub_chapters: [
-              {
-                id: "sc1",
-                title: "Sub 1.1",
-                due_count: 3,
-                lessons: [{ id: "d1", title: "Lesson A", due_count: 3 }],
-              },
-            ],
+            lessons: [{ id: "d1", title: "Lesson A", due_count: 3 }],
           },
         ],
       },
@@ -73,14 +66,7 @@ test("expanding each level reveals the next, down to the lesson row and its due 
             id: "c1",
             title: "Chapter 1",
             due_count: 3,
-            sub_chapters: [
-              {
-                id: "sc1",
-                title: "Sub 1.1",
-                due_count: 3,
-                lessons: [{ id: "d1", title: "Lesson A", due_count: 3 }],
-              },
-            ],
+            lessons: [{ id: "d1", title: "Lesson A", due_count: 3 }],
           },
         ],
       },
@@ -94,9 +80,6 @@ test("expanding each level reveals the next, down to the lesson row and its due 
   expect(await screen.findByText("Chapter 1")).toBeTruthy();
 
   fireEvent.press(screen.getByText("Chapter 1"));
-  expect(await screen.findByText("Sub 1.1")).toBeTruthy();
-
-  fireEvent.press(screen.getByText("Sub 1.1"));
   expect(await screen.findByText("Lesson A")).toBeTruthy();
 
   fireEvent.press(screen.getByText("Lesson A"));

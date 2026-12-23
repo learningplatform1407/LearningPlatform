@@ -46,15 +46,12 @@ def read_current_session(
 @router.get("/available-count", response_model=AvailableCountResponse)
 def read_available_count(
     chapter_ids: list[UUID] = Query(default_factory=list),
-    sub_chapter_ids: list[UUID] = Query(default_factory=list),
     document_ids: list[UUID] = Query(default_factory=list),
     tag_ids: list[UUID] = Query(default_factory=list),
     _user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AvailableCountResponse:
-    resolved = resolve_topic_documents(
-        db, chapter_ids=chapter_ids, sub_chapter_ids=sub_chapter_ids, document_ids=document_ids
-    )
+    resolved = resolve_topic_documents(db, chapter_ids=chapter_ids, document_ids=document_ids)
     count = available_count(db, document_ids=resolved, tag_ids=tag_ids)
     return AvailableCountResponse(available=count)
 

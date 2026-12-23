@@ -132,7 +132,6 @@ def import_questions_route(
 @bank_router.get("", response_model=list[QuestionBankItem])
 def read_question_bank(
     chapter_ids: list[UUID] = Query(default_factory=list),
-    sub_chapter_ids: list[UUID] = Query(default_factory=list),
     document_ids: list[UUID] = Query(default_factory=list),
     tag_ids: list[UUID] = Query(default_factory=list),
     unassigned: bool = Query(False),
@@ -150,9 +149,7 @@ def read_question_bank(
     Each item carries the caller's own progress so both browse surfaces can
     mark what has already been answered without a request per question.
     """
-    resolved = resolve_topic_documents(
-        db, chapter_ids=chapter_ids, sub_chapter_ids=sub_chapter_ids, document_ids=document_ids
-    )
+    resolved = resolve_topic_documents(db, chapter_ids=chapter_ids, document_ids=document_ids)
     questions, tags_by_question = list_published_questions(
         db,
         document_ids=resolved,

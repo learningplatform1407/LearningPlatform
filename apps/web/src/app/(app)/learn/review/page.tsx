@@ -3,12 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
-import type {
-  ReviewSummaryBook,
-  ReviewSummaryChapter,
-  ReviewSummaryLesson,
-  ReviewSummarySubChapter,
-} from "@lp/contracts";
+import type { ReviewSummaryBook, ReviewSummaryChapter, ReviewSummaryLesson } from "@lp/contracts";
 
 import { PageHeader } from "@/components/page-header";
 import { Tag } from "@/components/chip";
@@ -36,33 +31,16 @@ function LessonRow({ lesson }: { lesson: ReviewSummaryLesson }) {
   );
 }
 
-function SubChapterRow({ subChapter }: { subChapter: ReviewSummarySubChapter }) {
-  const { t } = useI18n();
-  return (
-    <ExpandableRow title={subChapter.title} badge={<DueBadge count={subChapter.due_count} />}>
-      {subChapter.lessons.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("bank.noLessons")}</p>
-      ) : (
-        <ul>
-          {subChapter.lessons.map((lesson) => (
-            <LessonRow key={lesson.id} lesson={lesson} />
-          ))}
-        </ul>
-      )}
-    </ExpandableRow>
-  );
-}
-
 function ChapterRow({ chapter }: { chapter: ReviewSummaryChapter }) {
   const { t } = useI18n();
   return (
     <ExpandableRow title={chapter.title} badge={<DueBadge count={chapter.due_count} />}>
-      {chapter.sub_chapters.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("bank.noSubChapters")}</p>
+      {chapter.lessons.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("bank.noLessons")}</p>
       ) : (
         <ul>
-          {chapter.sub_chapters.map((subChapter) => (
-            <SubChapterRow key={subChapter.id} subChapter={subChapter} />
+          {chapter.lessons.map((lesson) => (
+            <LessonRow key={lesson.id} lesson={lesson} />
           ))}
         </ul>
       )}

@@ -314,7 +314,7 @@ The queue is derived by filtering graded ids out of the fetched deck rather than
 shrink, so a background refetch cannot move the card out from under the reader — the same reasoning
 as `ReviewTab`.
 
-**`/learn/flashcards`.** A due/new drill-down over Book → Chapter → Sub-chapter → Lesson, one eager
+**`/learn/flashcards`.** A due/new drill-down over Book → Chapter → Lesson, one eager
 fetch, each lesson deep-linking to `/learn/{id}?tab=flashcards`. Due and new are reported
 **separately, never summed**: a card nobody has opened yet is not overdue, and conflating them would
 make a freshly imported deck look like a backlog.

@@ -26,12 +26,12 @@ def _clean_name(value: str | None) -> str | None:
 
 class LearningPlanRequest(BaseModel):
     """What a learner chooses in the plan wizard. `book_ids` are in the order
-    chosen, and every one needs at least one of `sub_chapter_ids`; `weekdays`
+    chosen, and every one needs at least one of `chapter_ids`; `weekdays`
     are 0 (Monday) to 6 (Sunday)."""
 
     book_ids: list[UUID] = Field(min_length=1, max_length=MAX_PLAN_BOOKS)
     book_order: BookOrder = BookOrder.PARALLEL
-    sub_chapter_ids: list[UUID] = Field(min_length=1)
+    chapter_ids: list[UUID] = Field(min_length=1)
     start_date: date
     end_date: date
     weekdays: list[int] = Field(min_length=1)
@@ -80,8 +80,8 @@ class PlanLessonResponse(BaseModel):
     title: str
     book_id: UUID | None
     book_title: str | None
-    sub_chapter_id: UUID | None
-    sub_chapter_title: str | None
+    chapter_id: UUID | None
+    chapter_title: str | None
     estimated_minutes: int
     done: bool
     done_source: DoneSource | None
@@ -113,7 +113,7 @@ class LearningPlanResponse(BaseModel):
     # The plan's books still in the library, in the order chosen.
     books: list[PlanBookResponse]
     book_order: BookOrder
-    sub_chapter_ids: list[UUID]
+    chapter_ids: list[UUID]
     start_date: date
     end_date: date
     weekdays: list[int]

@@ -1718,9 +1718,8 @@ type NotesView =
 
 /**
  * The table of contents: the whole chapter the lesson belongs to, as on the
- * web -- the chapter's title on top, then each sub-chapter (bold, a step
- * larger than its lessons) with its lessons beneath, so the reader can move
- * to any lesson in the chapter. The chapter comes from the content tree the
+ * web -- the chapter's title on top, then its lessons beneath, so the reader
+ * can move to any lesson in the chapter. The chapter comes from the content tree the
  * Library and the Question Bank already load, in one request. A lesson
  * outside the hierarchy lists the Uncategorized bucket instead.
  */
@@ -1799,18 +1798,15 @@ function TocModal({
         <>
           {tree.isPending && <Text style={styles.hint}>{t("common.loading")}</Text>}
           {tree.isError && <Text style={styles.error}>{t("lesson.toc.loadFailed")}</Text>}
-          {chapterNode?.sub_chapters.map((subChapter) => (
-            <View key={subChapter.id} style={styles.tocSection}>
-              <Text style={styles.tocSubChapter} accessibilityRole="header">
-                {subChapter.title}
-              </Text>
-              {subChapter.lessons.length > 0 ? (
-                subChapter.lessons.map(lessonRow)
+          {chapterNode && (
+            <View style={styles.tocSection}>
+              {chapterNode.lessons.length > 0 ? (
+                chapterNode.lessons.map(lessonRow)
               ) : (
                 <Text style={styles.hint}>{t("bank.noLessons")}</Text>
               )}
             </View>
-          ))}
+          )}
         </>
       ) : (
         <>
@@ -2245,7 +2241,7 @@ export default function LectureScreen() {
     requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: returnY, animated: false }));
   }
 
-  const subChapter = data.sub_chapter;
+  const chapter = data.chapter ?? null;
 
   // Back to where the lesson was opened from; opened straight from a link
   // (nothing to go back to), to the lesson's book. The mobile library has no
@@ -2253,7 +2249,7 @@ export default function LectureScreen() {
   // on a route that doesn't exist, so the back button did nothing useful.
   function goBack() {
     if (router.canGoBack()) router.back();
-    else if (subChapter) router.navigate(`/learn/library/${subChapter.chapter.book_id}`);
+    else if (chapter) router.navigate(`/learn/library/${chapter.book_id}`);
     else router.navigate("/learn");
   }
 
@@ -2343,15 +2339,11 @@ export default function LectureScreen() {
         >
           <View style={styles.lessonHeader}>
             <Pressable
-              onPress={() =>
-                subChapter && router.navigate(`/learn/library/${subChapter.chapter.book_id}`)
-              }
-              disabled={!subChapter}
-              accessibilityRole={subChapter ? "link" : undefined}
+              onPress={() => chapter && router.navigate(`/learn/library/${chapter.book_id}`)}
+              disabled={!chapter}
+              accessibilityRole={chapter ? "link" : undefined}
             >
-              <Text style={styles.breadcrumb}>
-                {subChapter ? `${subChapter.chapter.title} · ${subChapter.title}` : tabLabel}
-              </Text>
+              <Text style={styles.breadcrumb}>{chapter ? chapter.title : tabLabel}</Text>
             </Pressable>
             <Text
               style={styles.title}
@@ -2529,9 +2521,7 @@ export default function LectureScreen() {
             header={
               titleHidden ? (
                 <Text numberOfLines={1} style={styles.notchTitle}>
-                  {subChapter ? (
-                    <Text style={styles.notchKicker}>{subChapter.title} · </Text>
-                  ) : null}
+                  {chapter ? <Text style={styles.notchKicker}>{chapter.title} · </Text> : null}
                   {data.title}
                 </Text>
               ) : null
@@ -2782,7 +2772,7 @@ export default function LectureScreen() {
         <TocModal
           visible={activeDrawer === "toc"}
           onClose={() => setActiveDrawer(null)}
-          chapter={data.sub_chapter?.chapter ?? null}
+          chapter={chapter}
           currentDocumentId={id}
         />
         <NotesModal
@@ -3146,15 +3136,6 @@ const useStyles = makeStyles((colors) => ({
   },
   tocSection: {
     marginBottom: spacing.md,
-  },
-  // A sub-chapter reads as a heading over its lessons: bold and a step
-  // larger than the lesson rows (rowTitle).
-  tocSubChapter: {
-    marginBottom: 2,
-    paddingHorizontal: 8,
-    fontSize: fontSizes.base,
-    fontWeight: fontWeights.extrabold,
-    color: colors.foreground,
   },
   quizzesTab: {
     gap: spacing.md,

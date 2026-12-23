@@ -12,12 +12,11 @@ import { PageMain } from "@/components/page-main";
 import { getBrowserApiClient } from "@/lib/api-client.browser";
 import { useI18n } from "@/lib/i18n";
 
-// Derived from the response type rather than exporting four more schemas
+// Derived from the response type rather than exporting three more schemas
 // from @lp/validation — the tree only ever arrives as part of the whole.
 type SummaryBook = FlashcardSummaryResponse["books"][number];
 type SummaryChapter = SummaryBook["chapters"][number];
-type SummarySubChapter = SummaryChapter["sub_chapters"][number];
-type SummaryLesson = SummarySubChapter["lessons"][number];
+type SummaryLesson = SummaryChapter["lessons"][number];
 
 /** Due and new are reported separately, never summed: a card nobody has
  * opened yet is not overdue, and conflating them would make a freshly
@@ -46,26 +45,6 @@ function LessonRow({ lesson }: { lesson: SummaryLesson }) {
   );
 }
 
-function SubChapterRow({ subChapter }: { subChapter: SummarySubChapter }) {
-  const { t } = useI18n();
-  return (
-    <ExpandableRow
-      title={subChapter.title}
-      badge={<CountBadges dueCount={subChapter.due_count} newCount={subChapter.new_count} />}
-    >
-      {subChapter.lessons.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("bank.noLessons")}</p>
-      ) : (
-        <ul>
-          {subChapter.lessons.map((lesson) => (
-            <LessonRow key={lesson.id} lesson={lesson} />
-          ))}
-        </ul>
-      )}
-    </ExpandableRow>
-  );
-}
-
 function ChapterRow({ chapter }: { chapter: SummaryChapter }) {
   const { t } = useI18n();
   return (
@@ -73,12 +52,12 @@ function ChapterRow({ chapter }: { chapter: SummaryChapter }) {
       title={chapter.title}
       badge={<CountBadges dueCount={chapter.due_count} newCount={chapter.new_count} />}
     >
-      {chapter.sub_chapters.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("bank.noSubChapters")}</p>
+      {chapter.lessons.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("bank.noLessons")}</p>
       ) : (
         <ul>
-          {chapter.sub_chapters.map((subChapter) => (
-            <SubChapterRow key={subChapter.id} subChapter={subChapter} />
+          {chapter.lessons.map((lesson) => (
+            <LessonRow key={lesson.id} lesson={lesson} />
           ))}
         </ul>
       )}

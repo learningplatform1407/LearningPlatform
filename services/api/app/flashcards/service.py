@@ -25,7 +25,6 @@ from app.flashcards.schemas import (
     FlashcardSummaryChapter,
     FlashcardSummaryLesson,
     FlashcardSummaryResponse,
-    FlashcardSummarySubChapter,
     ImportErrorItem,
 )
 from app.srs.scheduler import (
@@ -464,25 +463,14 @@ def get_flashcard_summary(db: Session, user_id: uuid.UUID) -> FlashcardSummaryRe
     for book_node in tree.books:
         chapters = []
         for chapter_node in book_node.chapters:
-            sub_chapters = []
-            for sub_node in chapter_node.sub_chapters:
-                lessons = [_lesson_summary(doc, counts) for doc in sub_node.documents]
-                sub_chapters.append(
-                    FlashcardSummarySubChapter(
-                        id=sub_node.sub_chapter.id,
-                        title=sub_node.sub_chapter.title,
-                        due_count=sum(lesson.due_count for lesson in lessons),
-                        new_count=sum(lesson.new_count for lesson in lessons),
-                        lessons=lessons,
-                    )
-                )
+            lessons = [_lesson_summary(doc, counts) for doc in chapter_node.documents]
             chapters.append(
                 FlashcardSummaryChapter(
                     id=chapter_node.chapter.id,
                     title=chapter_node.chapter.title,
-                    due_count=sum(sc.due_count for sc in sub_chapters),
-                    new_count=sum(sc.new_count for sc in sub_chapters),
-                    sub_chapters=sub_chapters,
+                    due_count=sum(lesson.due_count for lesson in lessons),
+                    new_count=sum(lesson.new_count for lesson in lessons),
+                    lessons=lessons,
                 )
             )
         books.append(

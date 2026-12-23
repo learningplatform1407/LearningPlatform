@@ -19,7 +19,6 @@ class QuizSessionCreateRequest(BaseModel):
     # Topic axis: any mix of levels, all OR-ed together and expanded to
     # lessons server-side. Tag axis: AND-ed (see apply_published_filter).
     chapter_ids: list[UUID] = Field(default_factory=list)
-    sub_chapter_ids: list[UUID] = Field(default_factory=list)
     document_ids: list[UUID] = Field(default_factory=list)
     tag_ids: list[UUID] = Field(default_factory=list)
     question_count: int

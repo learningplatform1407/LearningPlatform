@@ -867,21 +867,15 @@ describe("LecturePage", () => {
     expect(mark).toBeInTheDocument();
   });
 
-  test("renders a chapter / sub-chapter breadcrumb when the lesson is organized", async () => {
+  test("renders a chapter breadcrumb when the lesson is organized", async () => {
     getDocument.mockResolvedValue({
       ...readyDocumentWithParagraph("Hello world"),
-      sub_chapter: {
-        id: "sc1",
-        title: "Sub A",
-        chapter: { id: "c1", book_id: "b1", title: "Chapter One" },
-      },
+      chapter: { id: "c1", book_id: "b1", title: "Chapter One" },
     });
 
     renderPage();
 
     expect(await screen.findByText("Chapter One")).toBeInTheDocument();
-    const header = screen.getByRole("heading", { level: 1 }).closest("header")!;
-    expect(within(header).getByText(/Sub A/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Chapter One" })).toHaveAttribute(
       "href",
       "/learn/library/b1/c1",
@@ -1961,18 +1955,12 @@ describe("LecturePage", () => {
             {
               id: "c1",
               title: "One",
-              sub_chapters: [{ id: "s1", title: "A", lessons: [lesson("d0", "Before")] }],
+              lessons: [lesson("d0", "Before")],
             },
             {
               id: "c2",
               title: "Two",
-              sub_chapters: [
-                {
-                  id: "s2",
-                  title: "B",
-                  lessons: [lesson("d1", "This one"), lesson("d2", "After")],
-                },
-              ],
+              lessons: [lesson("d1", "This one"), lesson("d2", "After")],
             },
           ],
         },
@@ -2019,7 +2007,7 @@ describe("LecturePage", () => {
         },
         created_at: "2026-01-01",
       },
-      sub_chapter: { id: "sc1", title: "Sub A", chapter: { id: "c1", title: "Chapter One" } },
+      chapter: { id: "c1", book_id: "b1", title: "Chapter One" },
     });
     const node = (id: string, title: string) => ({
       id,
@@ -2041,17 +2029,15 @@ describe("LecturePage", () => {
           chapters: [
             {
               ...node("c1", "Chapter One"),
-              sub_chapters: [
-                {
-                  ...node("sc1", "Sub A"),
-                  lessons: [node("d1", "Intro to Systems"), node("d2", "Second lesson")],
-                },
-                { ...node("sc2", "Sub B"), lessons: [node("d3", "Third lesson")] },
+              lessons: [
+                node("d1", "Intro to Systems"),
+                node("d2", "Second lesson"),
+                node("d3", "Third lesson"),
               ],
             },
             {
               ...node("c2", "Chapter Two"),
-              sub_chapters: [{ ...node("sc3", "Sub C"), lessons: [node("d4", "Elsewhere")] }],
+              lessons: [node("d4", "Elsewhere")],
             },
           ],
         },
@@ -2068,13 +2054,8 @@ describe("LecturePage", () => {
 
     const toc = screen.getByRole("navigation", { name: "Table of contents" });
     expect(within(toc).getByRole("heading", { level: 2, name: "Chapter One" })).toBeInTheDocument();
-    // Every sub-chapter of the chapter, as a heading of its own...
-    expect(
-      await within(toc).findByRole("heading", { level: 3, name: "Sub A" }),
-    ).toBeInTheDocument();
-    expect(within(toc).getByRole("heading", { level: 3, name: "Sub B" })).toBeInTheDocument();
-    // ...with its lessons, across sub-chapters.
-    expect(within(toc).getByRole("link", { name: "Third lesson" })).toHaveAttribute(
+    // Every lesson of the chapter, with no headings between them.
+    expect(await within(toc).findByRole("link", { name: "Third lesson" })).toHaveAttribute(
       "href",
       // The contents stay open on the lesson it leads to.
       "/learn/d3?toc=1",
@@ -2107,7 +2088,7 @@ describe("LecturePage", () => {
     expect(screen.getByRole("button", { name: "Hide contents" })).toBeInTheDocument();
   });
 
-  test("the table of contents falls back to the Uncategorized bucket when the lesson has no sub-chapter", async () => {
+  test("the table of contents falls back to the Uncategorized bucket when the lesson has no chapter", async () => {
     getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
     listDocuments.mockResolvedValue([
       { id: "d1", title: "Intro to Systems", created_at: "2026-01-01", status: "ready" },
@@ -2123,11 +2104,7 @@ describe("LecturePage", () => {
   test("the back dot returns to the lesson's book in the library", async () => {
     getDocument.mockResolvedValue({
       ...readyDocumentWithParagraph("Hello world"),
-      sub_chapter: {
-        id: "sc1",
-        title: "Sub A",
-        chapter: { id: "c1", book_id: "b1", title: "Chapter One" },
-      },
+      chapter: { id: "c1", book_id: "b1", title: "Chapter One" },
     });
 
     renderPage();
@@ -2259,8 +2236,8 @@ describe("in a learning plan", () => {
     title: "Intro to Systems",
     book_id: "b1",
     book_title: "Psychology",
-    sub_chapter_id: null,
-    sub_chapter_title: null,
+    chapter_id: null,
+    chapter_title: null,
     estimated_minutes: 20,
     done: false,
     done_source: null,
@@ -2270,7 +2247,7 @@ describe("in a learning plan", () => {
     name: null,
     books: [{ id: "b1", title: "Psychology" }],
     book_order: "parallel",
-    sub_chapter_ids: [],
+    chapter_ids: [],
     start_date: "2026-10-12",
     end_date: "2026-10-23",
     weekdays: [0, 1, 2, 3, 4],

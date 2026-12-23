@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import BookPage from "./page";
 
 const listChapters = vi.fn();
-const listSubChapters = vi.fn();
 const listDocuments = vi.fn();
 const getQuestionBankTree = vi.fn();
 const listBooks = vi.fn();
@@ -16,7 +15,6 @@ let mockBookId = "b1";
 vi.mock("@/lib/api-client.browser", () => ({
   getBrowserApiClient: () => ({
     listChapters,
-    listSubChapters,
     listDocuments,
     getQuestionBankTree,
     listBooks,
@@ -37,10 +35,7 @@ function renderPage() {
 }
 
 const CHAPTERS = [
-  { id: "c1", book_id: "b1", title: "Intro to Systems", order_index: 0, sub_chapter_count: 1 },
-];
-const SUB_CHAPTERS = [
-  { id: "sc1", chapter_id: "c1", title: "Sub A", order_index: 0, lesson_count: 1 },
+  { id: "c1", book_id: "b1", title: "Intro to Systems", order_index: 0, lesson_count: 1 },
 ];
 
 function lessonNode(overrides: Partial<Record<string, unknown>> = {}) {
@@ -64,9 +59,9 @@ function lessonNode(overrides: Partial<Record<string, unknown>> = {}) {
 // the sum of its children's, not an independently-set number — building it
 // this way means a test can't accidentally assert an inconsistent tree.
 function treeWithOneLesson(lesson: ReturnType<typeof lessonNode>) {
-  const subChapter = {
-    id: "sc1",
-    title: "Sub A",
+  const chapter = {
+    id: "c1",
+    title: "Intro to Systems",
     question_count: lesson.question_count,
     answered_count: lesson.answered_count,
     correct_count: lesson.correct_count,
@@ -78,13 +73,7 @@ function treeWithOneLesson(lesson: ReturnType<typeof lessonNode>) {
     completed_lesson_count: lesson.completed_lesson_count,
     lessons: [lesson],
   };
-  const chapter = {
-    ...subChapter,
-    id: "c1",
-    title: "Intro to Systems",
-    sub_chapters: [subChapter],
-  };
-  const book = { ...subChapter, id: "b1", title: "Book", chapters: [chapter] };
+  const book = { ...chapter, id: "b1", title: "Book", chapters: [chapter] };
   return {
     books: [book],
     uncategorized_lessons: [],
@@ -113,7 +102,6 @@ const EMPTY_TREE = {
 beforeEach(() => {
   mockBookId = "b1";
   listChapters.mockReset().mockResolvedValue(CHAPTERS);
-  listSubChapters.mockReset().mockResolvedValue(SUB_CHAPTERS);
   listDocuments.mockReset().mockResolvedValue([]);
   getQuestionBankTree.mockReset().mockResolvedValue(EMPTY_TREE);
   listBooks.mockReset().mockResolvedValue([{ id: "b1", title: "Orthopaedics", chapter_count: 1 }]);
@@ -134,9 +122,9 @@ describe("BookPage (real book)", () => {
     renderPage();
 
     expect(await screen.findByRole("button", { name: /Intro to Systems/ })).toBeInTheDocument();
-    expect(screen.getByText(/1 sub-chapter/)).toBeInTheDocument();
+    expect(screen.getByText(/1 lesson/)).toBeInTheDocument();
     expect(listChapters).toHaveBeenCalledWith("b1");
-    expect(listSubChapters).not.toHaveBeenCalled();
+    expect(listDocuments).not.toHaveBeenCalled();
   });
 
   test("shows an empty state when the book has no chapters", async () => {
@@ -154,29 +142,7 @@ describe("BookPage (real book)", () => {
     expect(screen.queryByText("New chapter")).not.toBeInTheDocument();
   });
 
-  test("expanding a chapter lazily loads and shows its sub-chapters", async () => {
-    renderPage();
-    const user = userEvent.setup();
-
-    await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-
-    expect(await screen.findByText("Sub A")).toBeInTheDocument();
-    expect(listSubChapters).toHaveBeenCalledWith("c1");
-  });
-
-  test("collapsing a chapter hides its sub-chapters", async () => {
-    renderPage();
-    const user = userEvent.setup();
-    const toggle = await screen.findByRole("button", { name: /Intro to Systems/ });
-
-    await user.click(toggle);
-    await screen.findByText("Sub A");
-    await user.click(toggle);
-
-    expect(screen.queryByText("Sub A")).not.toBeInTheDocument();
-  });
-
-  test("expanding a sub-chapter inside an expanded chapter lazily loads its lessons", async () => {
+  test("expanding a chapter lazily loads its lessons", async () => {
     listDocuments.mockResolvedValue([
       { id: "d1", title: "Lesson 1", created_at: "2026-01-01", status: "ready" },
     ]);
@@ -184,20 +150,27 @@ describe("BookPage (real book)", () => {
     renderPage();
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    await user.click(await screen.findByRole("button", { name: /Sub A/ }));
+    expect(await screen.findByRole("button", { name: /Intro to Systems/ })).toBeInTheDocument();
+    expect(listDocuments).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Intro to Systems/ }));
 
     expect(await screen.findByText("Lesson 1")).toBeInTheDocument();
-    expect(listDocuments).toHaveBeenCalledWith("sc1");
+    expect(listDocuments).toHaveBeenCalledWith("c1");
   });
 
-  test("never shows the new-sub-chapter form", async () => {
+  test("collapsing a chapter hides its lessons", async () => {
+    listDocuments.mockResolvedValue([
+      { id: "d1", title: "Lesson 1", created_at: "2026-01-01", status: "ready" },
+    ]);
     renderPage();
     const user = userEvent.setup();
+    const toggle = await screen.findByRole("button", { name: /Intro to Systems/ });
 
-    await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    await screen.findByText("Sub A");
-    expect(screen.queryByText("New sub-chapter")).not.toBeInTheDocument();
+    await user.click(toggle);
+    await screen.findByText("Lesson 1");
+    await user.click(toggle);
+
+    expect(screen.queryByText("Lesson 1")).not.toBeInTheDocument();
   });
 
   test("never shows the upload-a-lesson form", async () => {
@@ -209,7 +182,6 @@ describe("BookPage (real book)", () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    await user.click(await screen.findByRole("button", { name: /Sub A/ }));
     await screen.findByText("Lesson 1");
 
     expect(screen.queryByText("Upload a new lesson")).not.toBeInTheDocument();
@@ -260,7 +232,7 @@ describe("BookPage progress bars", () => {
     expect(bars[1]).toHaveAttribute("aria-valuenow", "0");
   });
 
-  test("shows a sub-chapter's and a lesson's progress bar once expanded", async () => {
+  test("shows a lesson's progress bar once its chapter is expanded", async () => {
     listDocuments.mockResolvedValue([
       { id: "d1", title: "Lesson 1", created_at: "2026-01-01", status: "ready" },
     ]);
@@ -280,12 +252,11 @@ describe("BookPage progress bars", () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByRole("button", { name: /Intro to Systems/ }));
-    await user.click(await screen.findByRole("button", { name: /Sub A/ }));
     await screen.findByText("Lesson 1");
 
-    // Book + chapter + sub-chapter + lesson, all completed (100%).
+    // Book + chapter + lesson, all completed (100%).
     const bars = await screen.findAllByRole("progressbar");
-    expect(bars).toHaveLength(4);
+    expect(bars).toHaveLength(3);
     for (const bar of bars) {
       expect(bar).toHaveAttribute("aria-valuenow", "100");
     }

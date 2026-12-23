@@ -889,19 +889,15 @@ test("deleting a note from its modal calls the delete endpoint", async () => {
   await waitFor(() => expect(mockDeleteAnnotation).toHaveBeenCalledWith("d1", "a1"));
 });
 
-test("renders a chapter / sub-chapter breadcrumb when the lesson is organized", async () => {
+test("renders a chapter breadcrumb when the lesson is organized", async () => {
   mockGetDocument.mockResolvedValue({
     ...readyDocumentWithParagraph("Hello world"),
-    sub_chapter: {
-      id: "sc1",
-      title: "Sub A",
-      chapter: { id: "c1", book_id: "b1", title: "Chapter One" },
-    },
+    chapter: { id: "c1", book_id: "b1", title: "Chapter One" },
   });
 
   renderScreen();
 
-  expect(await screen.findByText("Chapter One · Sub A")).toBeTruthy();
+  expect(await screen.findByText("Chapter One")).toBeTruthy();
 });
 
 test("omits the breadcrumb when the lesson is uncategorized", async () => {
@@ -1355,7 +1351,7 @@ test("the Notes overlay closes via its Close button", async () => {
   await waitFor(() => expect(screen.queryByText("No notes yet.")).toBeNull());
 });
 
-test("the Contents overlay falls back to the Uncategorized bucket when the lesson has no sub-chapter", async () => {
+test("the Contents overlay falls back to the Uncategorized bucket when the lesson has no chapter", async () => {
   mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
   mockListDocuments.mockResolvedValue([
     { id: "d1", title: "Intro to Systems", created_at: "2026-01-01", status: "ready" },
@@ -1906,11 +1902,7 @@ test("the cards view shows only the sentence holding the gap, on a card", async 
 function documentWithPdf() {
   return {
     ...readyDocumentWithParagraph("Hello world"),
-    sub_chapter: {
-      id: "s1",
-      title: "Basics",
-      chapter: { id: "c1", title: "Chapter one", book_id: "b1" },
-    },
+    chapter: { id: "c1", title: "Chapter one", book_id: "b1" },
     lecture_pdf: {
       status: "ready",
       error_message: null,
@@ -2012,10 +2004,10 @@ test("iOS's back-swipe stands down while a tool is in hand", async () => {
   expect(screen.getByTestId("screen-gesture-enabled").props.children).toBe("true");
 });
 
-test("the contents show the whole chapter: its title, each sub-chapter, and every lesson", async () => {
+test("the contents show the whole chapter: its title and every lesson", async () => {
   mockGetDocument.mockResolvedValue({
     ...readyDocumentWithParagraph("Hello world"),
-    sub_chapter: { id: "sc1", title: "Sub A", chapter: { id: "c1", title: "Chapter One" } },
+    chapter: { id: "c1", book_id: "b1", title: "Chapter One" },
   });
   const node = (id: string, title: string) => ({
     id,
@@ -2037,17 +2029,15 @@ test("the contents show the whole chapter: its title, each sub-chapter, and ever
         chapters: [
           {
             ...node("c1", "Chapter One"),
-            sub_chapters: [
-              {
-                ...node("sc1", "Sub A"),
-                lessons: [node("d1", "Intro to Systems"), node("d2", "Second lesson")],
-              },
-              { ...node("sc2", "Sub B"), lessons: [node("d3", "Third lesson")] },
+            lessons: [
+              node("d1", "Intro to Systems"),
+              node("d2", "Second lesson"),
+              node("d3", "Third lesson"),
             ],
           },
           {
             ...node("c2", "Chapter Two"),
-            sub_chapters: [{ ...node("sc3", "Sub C"), lessons: [node("d4", "Elsewhere")] }],
+            lessons: [node("d4", "Elsewhere")],
           },
         ],
       },
@@ -2059,20 +2049,21 @@ test("the contents show the whole chapter: its title, each sub-chapter, and ever
   await screen.findByText("Hello world");
   fireEvent.press(screen.getByLabelText("Contents"));
 
-  expect(await screen.findByText("Chapter One")).toBeTruthy();
-  expect(await screen.findByRole("header", { name: "Sub A" })).toBeTruthy();
-  expect(screen.getByRole("header", { name: "Sub B" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Intro to Systems", selected: true })).toBeTruthy();
+  // The chapter's title heads the contents (the breadcrumb names it too).
+  await waitFor(() => expect(screen.getAllByText("Chapter One")).toHaveLength(2));
+  expect(
+    await screen.findByRole("button", { name: "Intro to Systems", selected: true }),
+  ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Second lesson", selected: false })).toBeTruthy();
   expect(screen.getByText("Third lesson")).toBeTruthy();
   expect(screen.queryByText("Elsewhere")).toBeNull();
 
-  // Any lesson in the chapter opens, not only this sub-chapter's.
+  // Any lesson in the chapter opens.
   fireEvent.press(screen.getByText("Third lesson"));
   // And the drawer closes behind it: on a phone it covers the lesson it
   // would otherwise be hiding.
   expect(router.push).toHaveBeenCalledWith("/learn/d3");
-  await waitFor(() => expect(screen.queryByText("Chapter One")).toBeNull());
+  await waitFor(() => expect(screen.getAllByText("Chapter One")).toHaveLength(1));
 });
 
 test("the eraser is sized the way the pen is", async () => {
@@ -2167,8 +2158,8 @@ test("a lesson in the active plan can be marked studied at its end", async () =>
               title: "Intro to Systems",
               book_id: "b1",
               book_title: "Psychology",
-              sub_chapter_id: null,
-              sub_chapter_title: null,
+              chapter_id: null,
+              chapter_title: null,
               estimated_minutes: 20,
               done: false,
               done_source: null,
@@ -2200,14 +2191,12 @@ test("the end of a lesson links the previous and next lessons in book order", as
           {
             id: "c1",
             title: "One",
-            sub_chapters: [{ id: "s1", title: "A", lessons: [lesson("d0", "Before")] }],
+            lessons: [lesson("d0", "Before")],
           },
           {
             id: "c2",
             title: "Two",
-            sub_chapters: [
-              { id: "s2", title: "B", lessons: [lesson("d1", "This one"), lesson("d2", "After")] },
-            ],
+            lessons: [lesson("d1", "This one"), lesson("d2", "After")],
           },
         ],
       },

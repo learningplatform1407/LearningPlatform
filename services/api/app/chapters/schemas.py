@@ -11,7 +11,7 @@ class ChapterResponse(BaseModel):
     book_id: UUID
     title: str
     order_index: int
-    sub_chapter_count: int
+    lesson_count: int
     created_at: datetime
 
 

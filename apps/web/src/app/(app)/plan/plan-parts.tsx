@@ -58,7 +58,7 @@ export function PlanLessonRow({
         <p className="m-0 text-caption text-muted-foreground">
           {[
             showBook ? lesson.book_title : null,
-            lesson.sub_chapter_title,
+            lesson.chapter_title,
             t("plan.dayMinutes", { time: formatMinutes(lesson.estimated_minutes) }),
             lesson.done_source === "passed" ? t("plan.passed") : null,
           ]

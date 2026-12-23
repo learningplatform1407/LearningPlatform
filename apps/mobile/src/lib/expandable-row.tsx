@@ -5,7 +5,7 @@ import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 
 /**
- * A disclosure row for the book -> chapter -> sub-chapter -> lesson tree.
+ * A disclosure row for the book -> chapter -> lesson tree.
  * Mirrors apps/web/src/components/expandable-row.tsx: each row owns its own
  * open state so several branches can stay open at once, and `badge` renders
  * outside the toggle so an interactive badge (a checkbox, in the topic

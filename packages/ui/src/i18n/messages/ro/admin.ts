@@ -10,7 +10,7 @@ export const admin: Messages["admin"] = {
   tools: {
     library: "Cărți, capitole și lecții",
     libraryDescription:
-      "Creează cărți, capitole și subcapitole și încarcă PDF-urile lecțiilor — răsfoiești același arbore pe care îl văd cursanții, cu formularele de administrare incluse.",
+      "Creează cărți și capitole și încarcă PDF-urile lecțiilor — răsfoiești același arbore pe care îl văd cursanții, cu formularele de administrare incluse.",
     questions: "Importă grile",
     questionsDescription:
       "Import JSON în masă, cu previzualizare de probă. Idempotent după external_id, deci un reimport actualizează în loc să dubleze.",

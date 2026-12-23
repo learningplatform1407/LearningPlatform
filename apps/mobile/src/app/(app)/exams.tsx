@@ -61,7 +61,6 @@ function formatSeconds(total: number): string {
 
 type TopicSelection = {
   chapterIds: string[];
-  subChapterIds: string[];
   documentIds: string[];
 };
 
@@ -70,14 +69,10 @@ const MAX_QUESTIONS = 100;
 const MIN_MINUTES = 1;
 const MAX_MINUTES = 240;
 
-const EMPTY_TOPICS: TopicSelection = { chapterIds: [], subChapterIds: [], documentIds: [] };
+const EMPTY_TOPICS: TopicSelection = { chapterIds: [], documentIds: [] };
 
 function isEverything(topics: TopicSelection): boolean {
-  return (
-    topics.chapterIds.length === 0 &&
-    topics.subChapterIds.length === 0 &&
-    topics.documentIds.length === 0
-  );
+  return topics.chapterIds.length === 0 && topics.documentIds.length === 0;
 }
 
 function toggleIn(ids: string[], id: string): string[] {
@@ -131,8 +126,7 @@ function TopicPicker({
   });
 
   const everything = isEverything(topics);
-  const selectedCount =
-    topics.chapterIds.length + topics.subChapterIds.length + topics.documentIds.length;
+  const selectedCount = topics.chapterIds.length + topics.documentIds.length;
 
   return (
     <View style={styles.field}>
@@ -179,39 +173,18 @@ function TopicPicker({
                       }
                     >
                       <View style={styles.list}>
-                        {chapter.sub_chapters.map((subChapter) => (
-                          <ExpandableRow
-                            key={subChapter.id}
-                            title={subChapter.title}
-                            badge={
-                              <CheckboxRow
-                                label={t("exams.all")}
-                                checked={topics.subChapterIds.includes(subChapter.id)}
-                                onToggle={() =>
-                                  onChange({
-                                    ...topics,
-                                    subChapterIds: toggleIn(topics.subChapterIds, subChapter.id),
-                                  })
-                                }
-                              />
+                        {chapter.lessons.map((lesson) => (
+                          <CheckboxRow
+                            key={lesson.id}
+                            label={`${lesson.title} (${lesson.question_count})`}
+                            checked={topics.documentIds.includes(lesson.id)}
+                            onToggle={() =>
+                              onChange({
+                                ...topics,
+                                documentIds: toggleIn(topics.documentIds, lesson.id),
+                              })
                             }
-                          >
-                            <View style={styles.list}>
-                              {subChapter.lessons.map((lesson) => (
-                                <CheckboxRow
-                                  key={lesson.id}
-                                  label={`${lesson.title} (${lesson.question_count})`}
-                                  checked={topics.documentIds.includes(lesson.id)}
-                                  onToggle={() =>
-                                    onChange({
-                                      ...topics,
-                                      documentIds: toggleIn(topics.documentIds, lesson.id),
-                                    })
-                                  }
-                                />
-                              ))}
-                            </View>
-                          </ExpandableRow>
+                          />
                         ))}
                       </View>
                     </ExpandableRow>
@@ -243,7 +216,6 @@ function StartForm({ onStarted }: { onStarted: () => void }) {
 
   const filter = {
     chapterIds: topics.chapterIds,
-    subChapterIds: topics.subChapterIds,
     documentIds: topics.documentIds,
     tagIds,
   };
@@ -269,7 +241,6 @@ function StartForm({ onStarted }: { onStarted: () => void }) {
     mutationFn: () =>
       api.startQuizSession({
         chapter_ids: topics.chapterIds,
-        sub_chapter_ids: topics.subChapterIds,
         document_ids: topics.documentIds,
         tag_ids: tagIds,
         question_count: parsedCount,

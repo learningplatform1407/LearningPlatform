@@ -128,20 +128,12 @@ class FlashcardSummaryLesson(BaseModel):
     new_count: int
 
 
-class FlashcardSummarySubChapter(BaseModel):
-    id: UUID
-    title: str
-    due_count: int
-    new_count: int
-    lessons: list[FlashcardSummaryLesson]
-
-
 class FlashcardSummaryChapter(BaseModel):
     id: UUID
     title: str
     due_count: int
     new_count: int
-    sub_chapters: list[FlashcardSummarySubChapter]
+    lessons: list[FlashcardSummaryLesson]
 
 
 class FlashcardSummaryBook(BaseModel):

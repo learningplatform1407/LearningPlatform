@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n";
 const DONE_THRESHOLD = 80;
 
 /**
- * A horizontal completion bar for one Library node (lesson, sub-chapter,
+ * A horizontal completion bar for one Library node (lesson,
  * chapter, book). Mirrors apps/web/src/components/progress-bar.tsx. Renders
  * nothing when `percent` is null — a node with no eligible lessons has no
  * completion to show, same "nothing to show" treatment BankStatsLine gives

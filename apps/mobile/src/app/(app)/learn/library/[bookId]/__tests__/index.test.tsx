@@ -6,7 +6,6 @@ import BookScreen from "../index";
 
 const mockGetMe = jest.fn();
 const mockListChapters = jest.fn();
-const mockListSubChapters = jest.fn();
 const mockListDocuments = jest.fn();
 const mockGetQuestionBankTree = jest.fn();
 const mockListBooks = jest.fn();
@@ -17,7 +16,6 @@ jest.mock("@/lib/api-client", () => ({
   getApiClient: () => ({
     getMe: mockGetMe,
     listChapters: mockListChapters,
-    listSubChapters: mockListSubChapters,
     listDocuments: mockListDocuments,
     getQuestionBankTree: mockGetQuestionBankTree,
     listBooks: mockListBooks,
@@ -41,10 +39,7 @@ function renderScreen() {
 const STUDENT_ME = { id: "u1", role: "student" };
 const ADMIN_ME = { id: "u1", role: "admin" };
 const CHAPTERS = [
-  { id: "c1", book_id: "b1", title: "Intro to Systems", order_index: 0, sub_chapter_count: 1 },
-];
-const SUB_CHAPTERS = [
-  { id: "sc1", chapter_id: "c1", title: "Sub A", order_index: 0, lesson_count: 1 },
+  { id: "c1", book_id: "b1", title: "Intro to Systems", order_index: 0, lesson_count: 1 },
 ];
 
 function lessonNode(overrides: Partial<Record<string, unknown>> = {}) {
@@ -67,9 +62,9 @@ function lessonNode(overrides: Partial<Record<string, unknown>> = {}) {
 // Mirrors the server's rollup: a container's eligible/completed counts are
 // the sum of its children's, not an independently-set number.
 function treeWithOneLesson(lesson: ReturnType<typeof lessonNode>) {
-  const subChapter = {
-    id: "sc1",
-    title: "Sub A",
+  const chapter = {
+    id: "c1",
+    title: "Intro to Systems",
     question_count: lesson.question_count,
     answered_count: lesson.answered_count,
     correct_count: lesson.correct_count,
@@ -81,13 +76,7 @@ function treeWithOneLesson(lesson: ReturnType<typeof lessonNode>) {
     completed_lesson_count: lesson.completed_lesson_count,
     lessons: [lesson],
   };
-  const chapter = {
-    ...subChapter,
-    id: "c1",
-    title: "Intro to Systems",
-    sub_chapters: [subChapter],
-  };
-  const book = { ...subChapter, id: "b1", title: "Book", chapters: [chapter] };
+  const book = { ...chapter, id: "b1", title: "Book", chapters: [chapter] };
   return {
     books: [book],
     uncategorized_lessons: [],
@@ -121,7 +110,6 @@ beforeEach(() => {
   (useLocalSearchParams as jest.Mock).mockImplementation(() => ({ bookId: mockBookId }));
   mockGetMe.mockReset();
   mockListChapters.mockReset().mockResolvedValue(CHAPTERS);
-  mockListSubChapters.mockReset().mockResolvedValue(SUB_CHAPTERS);
   mockListDocuments.mockReset().mockResolvedValue([]);
   mockGetQuestionBankTree.mockReset().mockResolvedValue(EMPTY_TREE);
   (router.push as jest.Mock).mockReset();
@@ -134,9 +122,9 @@ describe("BookScreen (real book)", () => {
     renderScreen();
 
     expect(await screen.findByText("Intro to Systems")).toBeTruthy();
-    expect(screen.getByText(/1 sub-chapter/)).toBeTruthy();
+    expect(screen.getByText(/1 lesson/)).toBeTruthy();
     expect(mockListChapters).toHaveBeenCalledWith("b1");
-    expect(mockListSubChapters).not.toHaveBeenCalled();
+    expect(mockListDocuments).not.toHaveBeenCalled();
   });
 
   test("shows an empty state when the book has no chapters", async () => {
@@ -160,17 +148,7 @@ describe("BookScreen (real book)", () => {
     expect(screen.queryByRole("button", { name: "Create chapter" })).toBeNull();
   });
 
-  test("expanding a chapter lazily loads and shows its sub-chapters", async () => {
-    mockGetMe.mockResolvedValue(STUDENT_ME);
-
-    renderScreen();
-    fireEvent.press(await screen.findByText("Intro to Systems"));
-
-    expect(await screen.findByText("Sub A")).toBeTruthy();
-    expect(mockListSubChapters).toHaveBeenCalledWith("c1");
-  });
-
-  test("expanding a sub-chapter inside an expanded chapter lazily loads its lessons", async () => {
+  test("expanding a chapter lazily loads its lessons", async () => {
     mockGetMe.mockResolvedValue(STUDENT_ME);
     mockListDocuments.mockResolvedValue([
       { id: "d1", title: "Lesson 1", created_at: "2026-01-01", status: "ready" },
@@ -178,10 +156,9 @@ describe("BookScreen (real book)", () => {
 
     renderScreen();
     fireEvent.press(await screen.findByText("Intro to Systems"));
-    fireEvent.press(await screen.findByText("Sub A"));
 
     expect(await screen.findByText("Lesson 1")).toBeTruthy();
-    expect(mockListDocuments).toHaveBeenCalledWith("sc1");
+    expect(mockListDocuments).toHaveBeenCalledWith("c1");
   });
 
   test("navigates to the lesson reader when a lesson row is pressed", async () => {
@@ -192,23 +169,22 @@ describe("BookScreen (real book)", () => {
 
     renderScreen();
     fireEvent.press(await screen.findByText("Intro to Systems"));
-    fireEvent.press(await screen.findByText("Sub A"));
     fireEvent.press(await screen.findByText("Lesson 1"));
 
     expect(router.push).toHaveBeenCalledWith("/learn/d1");
   });
 
-  test("shows an empty state when there are no sub-chapters", async () => {
+  test("shows an empty state when a chapter has no lessons", async () => {
     mockGetMe.mockResolvedValue(STUDENT_ME);
-    mockListSubChapters.mockResolvedValue([]);
+    mockListDocuments.mockResolvedValue([]);
 
     renderScreen();
     fireEvent.press(await screen.findByText("Intro to Systems"));
 
-    expect(await screen.findByText("No sub-chapters yet.")).toBeTruthy();
+    expect(await screen.findByText("No lessons yet.")).toBeTruthy();
   });
 
-  test("offers no sub-chapter or lesson authoring to an admin either", async () => {
+  test("offers no lesson authoring to an admin either", async () => {
     mockGetMe.mockResolvedValue(ADMIN_ME);
     mockListDocuments.mockResolvedValue([
       { id: "d1", title: "Existing Lesson", created_at: "2026-01-01", status: "ready" },
@@ -216,10 +192,8 @@ describe("BookScreen (real book)", () => {
 
     renderScreen();
     fireEvent.press(await screen.findByText("Intro to Systems"));
-    fireEvent.press(await screen.findByText("Sub A"));
 
     await screen.findByText("Existing Lesson");
-    expect(screen.queryByText("New sub-chapter")).toBeNull();
     expect(screen.queryByText("Upload a lesson")).toBeNull();
     // Nor the per-lesson "replace the lecture text / PDF" controls.
     expect(screen.queryByTestId("lesson-admin-controls-d1")).toBeNull();
@@ -279,7 +253,7 @@ describe("BookScreen progress bars", () => {
     expect(bars[1]!.props.accessibilityValue).toEqual({ min: 0, max: 100, now: 0 });
   });
 
-  test("shows a sub-chapter's and a lesson's progress bar once expanded", async () => {
+  test("shows a lesson's progress bar once its chapter is expanded", async () => {
     mockGetMe.mockResolvedValue(STUDENT_ME);
     mockListDocuments.mockResolvedValue([
       { id: "d1", title: "Lesson 1", created_at: "2026-01-01", status: "ready" },
@@ -299,12 +273,11 @@ describe("BookScreen progress bars", () => {
     renderScreen();
 
     fireEvent.press(await screen.findByText("Intro to Systems"));
-    fireEvent.press(await screen.findByText("Sub A"));
     await screen.findByText("Lesson 1");
 
-    // Book + chapter + sub-chapter + lesson, all completed (100%).
+    // Book + chapter + lesson, all completed (100%).
     const bars = await findProgressBars();
-    expect(bars).toHaveLength(4);
+    expect(bars).toHaveLength(3);
     for (const bar of bars) {
       expect(bar.props.accessibilityValue).toEqual({ min: 0, max: 100, now: 100 });
     }

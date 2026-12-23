@@ -33,7 +33,7 @@ class Flashcard(Base):
     rather than derived from the author's role.
 
     `created_by` is CASCADE on profiles, consistent with every other content
-    table (questions, books, chapters, sub_chapters, documents). That means
+    table (questions, books, chapters, documents). That means
     deleting a profile deletes the cards it authored, which is right for a
     personal card and wrong for an official one -- a repo-wide problem tracked
     as its own HARDEN ticket rather than patched on this one table.

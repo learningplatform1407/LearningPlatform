@@ -118,7 +118,6 @@ export const plan: Messages["plan"] = {
       "Termini fiecare carte înainte de următoarea, în ordinea în care le-ai ales.",
     orderNumber: "{title}, numărul {position}",
     eachBookChapters: "Alege cel puțin un capitol din fiecare carte.",
-    eachBookSubChapters: "Păstrează cel puțin un subcapitol din fiecare carte.",
     noBooks: "Nu există încă nicio carte în bibliotecă.",
     lessonCount: plural({
       one: "{count} lecție",
@@ -128,8 +127,6 @@ export const plan: Messages["plan"] = {
     chaptersTitle: "Alege capitolele",
     selectAll: "Selectează tot",
     selectNone: "Golește",
-    subChaptersTitle: "Alege subcapitolele",
-    subChaptersHint: "Toate sunt bifate la început. Debifează-le pe cele pe care le sari.",
     passedCount: plural({
       one: "{count} promovată",
       few: "{count} promovate",
@@ -178,8 +175,8 @@ export const plan: Messages["plan"] = {
       plan_too_long: "Un plan poate dura cel mult un an.",
       start_in_past: "Planul nu poate începe în trecut.",
       end_before_start: "Data de final trebuie să fie după început.",
-      invalid_sub_chapters: "Unele dintre subcapitole nu mai sunt în aceste cărți.",
-      empty_book: "Păstrează cel puțin un subcapitol din fiecare carte.",
+      invalid_chapters: "Unele dintre capitole nu mai sunt în aceste cărți.",
+      empty_book: "Păstrează cel puțin un capitol din fiecare carte.",
       book_not_found: "Una dintre cărți nu mai este în bibliotecă.",
     },
   },

@@ -76,7 +76,6 @@ test("shows the start form and starts a quiz with the entered settings", async (
   await waitFor(() => expect(mockStartQuizSession).toHaveBeenCalled());
   expect(mockStartQuizSession).toHaveBeenCalledWith({
     chapter_ids: [],
-    sub_chapter_ids: [],
     document_ids: [],
     tag_ids: [],
     question_count: 10,

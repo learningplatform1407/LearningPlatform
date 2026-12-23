@@ -61,18 +61,13 @@ const MAX_MINUTES = 240;
 
 type TopicSelection = {
   chapterIds: string[];
-  subChapterIds: string[];
   documentIds: string[];
 };
 
-const EMPTY_TOPICS: TopicSelection = { chapterIds: [], subChapterIds: [], documentIds: [] };
+const EMPTY_TOPICS: TopicSelection = { chapterIds: [], documentIds: [] };
 
 function isEverything(topics: TopicSelection): boolean {
-  return (
-    topics.chapterIds.length === 0 &&
-    topics.subChapterIds.length === 0 &&
-    topics.documentIds.length === 0
-  );
+  return topics.chapterIds.length === 0 && topics.documentIds.length === 0;
 }
 
 function toggleIn(ids: string[], id: string): string[] {
@@ -118,8 +113,7 @@ function TopicPicker({
         {!everything && (
           <span className="text-xs text-muted-foreground">
             {t("exams.selected", {
-              count:
-                topics.chapterIds.length + topics.subChapterIds.length + topics.documentIds.length,
+              count: topics.chapterIds.length + topics.documentIds.length,
             })}
           </span>
         )}
@@ -157,46 +151,22 @@ function TopicPicker({
                       }
                     >
                       <ul>
-                        {chapter.sub_chapters.map((subChapter) => (
-                          <ExpandableRow
-                            key={subChapter.id}
-                            title={subChapter.title}
-                            badge={
-                              <label className="flex items-center gap-1.5 text-caption font-semibold text-muted-foreground">
-                                <input
-                                  type="checkbox"
-                                  checked={topics.subChapterIds.includes(subChapter.id)}
-                                  onChange={() =>
-                                    onChange({
-                                      ...topics,
-                                      subChapterIds: toggleIn(topics.subChapterIds, subChapter.id),
-                                    })
-                                  }
-                                />
-                                {t("exams.all")}
-                              </label>
-                            }
-                          >
-                            <ul>
-                              {subChapter.lessons.map((lesson) => (
-                                <li key={lesson.id}>
-                                  <label className="flex items-center gap-sm py-1 text-toc font-semibold text-foreground">
-                                    <input
-                                      type="checkbox"
-                                      checked={topics.documentIds.includes(lesson.id)}
-                                      onChange={() =>
-                                        onChange({
-                                          ...topics,
-                                          documentIds: toggleIn(topics.documentIds, lesson.id),
-                                        })
-                                      }
-                                    />
-                                    {lesson.title} ({lesson.question_count})
-                                  </label>
-                                </li>
-                              ))}
-                            </ul>
-                          </ExpandableRow>
+                        {chapter.lessons.map((lesson) => (
+                          <li key={lesson.id}>
+                            <label className="flex items-center gap-sm py-1 text-toc font-semibold text-foreground">
+                              <input
+                                type="checkbox"
+                                checked={topics.documentIds.includes(lesson.id)}
+                                onChange={() =>
+                                  onChange({
+                                    ...topics,
+                                    documentIds: toggleIn(topics.documentIds, lesson.id),
+                                  })
+                                }
+                              />
+                              {lesson.title} ({lesson.question_count})
+                            </label>
+                          </li>
                         ))}
                       </ul>
                     </ExpandableRow>
@@ -327,7 +297,6 @@ function StartForm({ onStarted }: { onStarted: () => void }) {
 
   const filter = {
     chapterIds: topics.chapterIds,
-    subChapterIds: topics.subChapterIds,
     documentIds: topics.documentIds,
     tagIds,
   };
@@ -354,7 +323,6 @@ function StartForm({ onStarted }: { onStarted: () => void }) {
     mutationFn: () =>
       api.startQuizSession({
         chapter_ids: topics.chapterIds,
-        sub_chapter_ids: topics.subChapterIds,
         document_ids: topics.documentIds,
         tag_ids: tagIds,
         question_count: questionCount,

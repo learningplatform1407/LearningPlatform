@@ -1,9 +1,4 @@
-import type {
-  ReviewSummaryBook,
-  ReviewSummaryChapter,
-  ReviewSummaryLesson,
-  ReviewSummarySubChapter,
-} from "@lp/contracts";
+import type { ReviewSummaryBook, ReviewSummaryChapter, ReviewSummaryLesson } from "@lp/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { Pressable, ScrollView, Text, View } from "react-native";
@@ -35,35 +30,17 @@ function LessonRow({ lesson }: { lesson: ReviewSummaryLesson }) {
   );
 }
 
-function SubChapterRow({ subChapter }: { subChapter: ReviewSummarySubChapter }) {
-  const { t } = useI18n();
-  const styles = useStyles();
-  return (
-    <ExpandableRow title={subChapter.title} badge={<DueBadge count={subChapter.due_count} />}>
-      {subChapter.lessons.length === 0 ? (
-        <Text style={styles.hint}>{t("bank.noLessons")}</Text>
-      ) : (
-        <View style={styles.list}>
-          {subChapter.lessons.map((lesson) => (
-            <LessonRow key={lesson.id} lesson={lesson} />
-          ))}
-        </View>
-      )}
-    </ExpandableRow>
-  );
-}
-
 function ChapterRow({ chapter }: { chapter: ReviewSummaryChapter }) {
   const { t } = useI18n();
   const styles = useStyles();
   return (
     <ExpandableRow title={chapter.title} badge={<DueBadge count={chapter.due_count} />}>
-      {chapter.sub_chapters.length === 0 ? (
-        <Text style={styles.hint}>{t("bank.noSubChapters")}</Text>
+      {chapter.lessons.length === 0 ? (
+        <Text style={styles.hint}>{t("bank.noLessons")}</Text>
       ) : (
         <View style={styles.list}>
-          {chapter.sub_chapters.map((subChapter) => (
-            <SubChapterRow key={subChapter.id} subChapter={subChapter} />
+          {chapter.lessons.map((lesson) => (
+            <LessonRow key={lesson.id} lesson={lesson} />
           ))}
         </View>
       )}

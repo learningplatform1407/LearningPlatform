@@ -1,6 +1,6 @@
 import { lessonStatusLabel } from "@lp/ui";
 import { useQuery } from "@tanstack/react-query";
-import type { BankTreeChapter, BankTreeLesson, BankTreeSubChapter } from "@lp/api-client";
+import type { BankTreeChapter, BankTreeLesson } from "@lp/api-client";
 import { computeLessonCompletionPercent } from "@lp/api-client";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -17,9 +17,8 @@ import { useTabBarSpace } from "@/lib/ui/layout";
 /**
  * A book's chapters, and the lessons under them: browsing only.
  *
- * The four authoring forms that used to be inline here for an admin -- new
- * chapter, new sub-chapter, upload a lesson, replace a lesson's text or PDF
- * -- are gone. Library authoring is web-only (`/admin/library`, see
+ * The authoring forms that used to be inline here for an admin -- new
+ * chapter, upload a lesson, replace a lesson's text or PDF -- are gone. Library authoring is web-only (`/admin/library`, see
  * docs/architecture/README.md): a create-and-upload form rendered in the
  * middle of the pages every learner reads is in front of people it was never
  * meant for, and the web stopped doing it first. The feed composer remains
@@ -86,17 +85,17 @@ function UncategorizedLessonsScreen() {
 }
 
 function LessonList({
-  subChapterId,
+  chapterId,
   lessonProgress,
 }: {
-  subChapterId: string;
+  chapterId: string;
   lessonProgress: Map<string, BankTreeLesson>;
 }) {
   const { t } = useI18n();
   const styles = useStyles();
   const documents = useQuery({
-    queryKey: ["documents", subChapterId],
-    queryFn: () => getApiClient().listDocuments(subChapterId),
+    queryKey: ["documents", chapterId],
+    queryFn: () => getApiClient().listDocuments(chapterId),
   });
 
   if (documents.isPending) {
@@ -141,72 +140,22 @@ function LessonList({
   );
 }
 
-function SubChapterRow({
-  subChapter,
-  subChapterNode,
-  isExpanded,
-  onToggle,
-}: {
-  subChapter: { id: string; title: string; lesson_count: number };
-  subChapterNode: BankTreeSubChapter | undefined;
-  isExpanded: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useI18n();
-  const styles = useStyles();
-  const lessonProgress = new Map<string, BankTreeLesson>(
-    subChapterNode?.lessons.map((lesson) => [lesson.id, lesson]),
-  );
-  return (
-    <View style={styles.subChapterCard}>
-      <Pressable
-        style={styles.subChapterHeader}
-        onPress={onToggle}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: isExpanded }}
-      >
-        <Text style={styles.rowTitle}>{subChapter.title}</Text>
-        <Text style={styles.rowStatus}>
-          {t("library.lessons", { count: subChapter.lesson_count })} {isExpanded ? "▲" : "▼"}
-        </Text>
-      </Pressable>
-      {subChapterNode && (
-        <View style={styles.progressWrapper}>
-          <ProgressBar percent={computeLessonCompletionPercent(subChapterNode)} />
-        </View>
-      )}
-      {isExpanded && (
-        <View style={styles.subChapterBody}>
-          <LessonList subChapterId={subChapter.id} lessonProgress={lessonProgress} />
-        </View>
-      )}
-    </View>
-  );
-}
-
 function ChapterRow({
   chapter,
   chapterNode,
   isExpanded,
   onToggle,
 }: {
-  chapter: { id: string; title: string; sub_chapter_count: number };
+  chapter: { id: string; title: string; lesson_count: number };
   chapterNode: BankTreeChapter | undefined;
   isExpanded: boolean;
   onToggle: () => void;
 }) {
   const { t } = useI18n();
   const styles = useStyles();
-  const subChapterProgress = new Map<string, BankTreeSubChapter>(
-    chapterNode?.sub_chapters.map((subChapter) => [subChapter.id, subChapter]),
+  const lessonProgress = new Map<string, BankTreeLesson>(
+    chapterNode?.lessons.map((lesson) => [lesson.id, lesson]),
   );
-  const subChapters = useQuery({
-    queryKey: ["sub-chapters", chapter.id],
-    queryFn: () => getApiClient().listSubChapters(chapter.id),
-    enabled: isExpanded,
-  });
-
-  const [expandedSubChapterId, setExpandedSubChapterId] = useState<string | null>(null);
 
   return (
     <View style={styles.chapterCard}>
@@ -218,7 +167,7 @@ function ChapterRow({
       >
         <Text style={styles.rowTitle}>{chapter.title}</Text>
         <Text style={styles.rowStatus}>
-          {t("library.subChapters", { count: chapter.sub_chapter_count })} {isExpanded ? "▲" : "▼"}
+          {t("library.lessons", { count: chapter.lesson_count })} {isExpanded ? "▲" : "▼"}
         </Text>
       </Pressable>
       {chapterNode && (
@@ -228,31 +177,7 @@ function ChapterRow({
       )}
       {isExpanded && (
         <View style={styles.chapterBody}>
-          {subChapters.isPending ? (
-            <Text style={styles.loading}>{t("common.loading")}</Text>
-          ) : subChapters.isError ? (
-            <Text style={styles.error}>
-              {t("book.loadSubChaptersFailed", { message: (subChapters.error as Error).message })}
-            </Text>
-          ) : subChapters.data.length === 0 ? (
-            <Text style={styles.empty}>{t("book.noSubChapters")}</Text>
-          ) : (
-            <View style={styles.subChapterList}>
-              {subChapters.data.map((subChapter) => (
-                <SubChapterRow
-                  key={subChapter.id}
-                  subChapter={subChapter}
-                  subChapterNode={subChapterProgress.get(subChapter.id)}
-                  isExpanded={expandedSubChapterId === subChapter.id}
-                  onToggle={() =>
-                    setExpandedSubChapterId((current) =>
-                      current === subChapter.id ? null : subChapter.id,
-                    )
-                  }
-                />
-              ))}
-            </View>
-          )}
+          <LessonList chapterId={chapter.id} lessonProgress={lessonProgress} />
         </View>
       )}
     </View>
@@ -380,28 +305,6 @@ const useStyles = makeStyles((colors) => ({
     paddingHorizontal: spacing.md,
   },
   chapterBody: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    padding: spacing.md,
-  },
-  subChapterList: {
-    gap: spacing.xs,
-  },
-  subChapterCard: {
-    borderWidth: 0,
-    borderRadius: 0,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingHorizontal: 0,
-  },
-  subChapterHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-  },
-  subChapterBody: {
     borderTopWidth: 1,
     borderTopColor: colors.border,
     padding: spacing.md,

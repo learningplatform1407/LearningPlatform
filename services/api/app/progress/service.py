@@ -27,7 +27,6 @@ from app.progress.schemas import (
     BankTreeChapter,
     BankTreeLesson,
     BankTreeResponse,
-    BankTreeSubChapter,
     QuestionProgressSummary,
 )
 from app.questions.constants import QuestionStatus
@@ -261,7 +260,7 @@ def _is_lesson_completed(question_count: int, answered_count: int, correct_count
 def get_lesson_completion_totals(db: Session, user_id: uuid.UUID) -> tuple[int, int]:
     """(completed_count, eligible_count) across every lesson this user has
     published questions for — the profile page's figure, without
-    materialising the book/chapter/sub-chapter tree `get_bank_tree` needs to
+    materialising the book/chapter tree `get_bank_tree` needs to
     render the Library's per-level progress bars."""
     totals, answered, outcomes, _ = _question_counts(db, user_id)
     completed = 0
@@ -357,7 +356,7 @@ def get_bank_tree(db: Session, user_id: uuid.UUID) -> BankTreeResponse:
         )
 
     # One batched load of the structure instead of a query per parent, which
-    # was 1 + B + B*C + B*C*S round-trips for a page both hubs open on mount.
+    # was 1 + B + B*C round-trips for a page both hubs open on mount.
     # The per-lesson counts above are already batched, so this was the only
     # N+1 left here.
     tree = load_content_tree(db)
@@ -366,47 +365,22 @@ def get_bank_tree(db: Session, user_id: uuid.UUID) -> BankTreeResponse:
     for book_node in tree.books:
         chapters: list[BankTreeChapter] = []
         for chapter_node in book_node.chapters:
-            sub_chapters: list[BankTreeSubChapter] = []
-            for sub_node in chapter_node.sub_chapters:
-                sub_chapter = sub_node.sub_chapter
-                lessons = [lesson_node(document) for document in sub_node.documents]
-                sub_chapters.append(
-                    BankTreeSubChapter(
-                        id=sub_chapter.id,
-                        title=sub_chapter.title,
-                        question_count=sum(lesson.question_count for lesson in lessons),
-                        answered_count=sum(lesson.answered_count for lesson in lessons),
-                        correct_count=sum(lesson.correct_count for lesson in lessons),
-                        partial_count=sum(lesson.partial_count for lesson in lessons),
-                        incorrect_count=sum(lesson.incorrect_count for lesson in lessons),
-                        points_awarded=sum(lesson.points_awarded for lesson in lessons),
-                        points_possible=sum(lesson.points_possible for lesson in lessons),
-                        eligible_lesson_count=sum(
-                            lesson.eligible_lesson_count for lesson in lessons
-                        ),
-                        completed_lesson_count=sum(
-                            lesson.completed_lesson_count for lesson in lessons
-                        ),
-                        lessons=lessons,
-                    )
-                )
+            lessons = [lesson_node(document) for document in chapter_node.documents]
             chapter = chapter_node.chapter
             chapters.append(
                 BankTreeChapter(
                     id=chapter.id,
                     title=chapter.title,
-                    question_count=sum(node.question_count for node in sub_chapters),
-                    answered_count=sum(node.answered_count for node in sub_chapters),
-                    correct_count=sum(node.correct_count for node in sub_chapters),
-                    partial_count=sum(node.partial_count for node in sub_chapters),
-                    incorrect_count=sum(node.incorrect_count for node in sub_chapters),
-                    points_awarded=sum(node.points_awarded for node in sub_chapters),
-                    points_possible=sum(node.points_possible for node in sub_chapters),
-                    eligible_lesson_count=sum(node.eligible_lesson_count for node in sub_chapters),
-                    completed_lesson_count=sum(
-                        node.completed_lesson_count for node in sub_chapters
-                    ),
-                    sub_chapters=sub_chapters,
+                    question_count=sum(node.question_count for node in lessons),
+                    answered_count=sum(node.answered_count for node in lessons),
+                    correct_count=sum(node.correct_count for node in lessons),
+                    partial_count=sum(node.partial_count for node in lessons),
+                    incorrect_count=sum(node.incorrect_count for node in lessons),
+                    points_awarded=sum(node.points_awarded for node in lessons),
+                    points_possible=sum(node.points_possible for node in lessons),
+                    eligible_lesson_count=sum(node.eligible_lesson_count for node in lessons),
+                    completed_lesson_count=sum(node.completed_lesson_count for node in lessons),
+                    lessons=lessons,
                 )
             )
         book = book_node.book

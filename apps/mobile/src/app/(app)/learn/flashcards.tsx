@@ -11,13 +11,12 @@ import { ScreenHeader, Tag } from "@/lib/ui/primitives";
 import { useI18n } from "@/lib/i18n";
 import { useTabBarSpace } from "@/lib/ui/layout";
 
-// Derived from the response type rather than exporting four more schemas
+// Derived from the response type rather than exporting three more schemas
 // from @lp/validation — the tree only ever arrives as part of the whole.
 // Mirrors apps/web/src/app/(app)/learn/flashcards/page.tsx.
 type SummaryBook = FlashcardSummaryResponse["books"][number];
 type SummaryChapter = SummaryBook["chapters"][number];
-type SummarySubChapter = SummaryChapter["sub_chapters"][number];
-type SummaryLesson = SummarySubChapter["lessons"][number];
+type SummaryLesson = SummaryChapter["lessons"][number];
 
 /** Due and new are reported separately, never summed: a card nobody has
  * opened yet is not overdue, and conflating them would make a freshly
@@ -47,27 +46,6 @@ function LessonRow({ lesson }: { lesson: SummaryLesson }) {
   );
 }
 
-function SubChapterRow({ subChapter }: { subChapter: SummarySubChapter }) {
-  const { t } = useI18n();
-  const styles = useStyles();
-  return (
-    <ExpandableRow
-      title={subChapter.title}
-      badge={<CountBadges dueCount={subChapter.due_count} newCount={subChapter.new_count} />}
-    >
-      {subChapter.lessons.length === 0 ? (
-        <Text style={styles.hint}>{t("bank.noLessons")}</Text>
-      ) : (
-        <View style={styles.list}>
-          {subChapter.lessons.map((lesson) => (
-            <LessonRow key={lesson.id} lesson={lesson} />
-          ))}
-        </View>
-      )}
-    </ExpandableRow>
-  );
-}
-
 function ChapterRow({ chapter }: { chapter: SummaryChapter }) {
   const { t } = useI18n();
   const styles = useStyles();
@@ -76,12 +54,12 @@ function ChapterRow({ chapter }: { chapter: SummaryChapter }) {
       title={chapter.title}
       badge={<CountBadges dueCount={chapter.due_count} newCount={chapter.new_count} />}
     >
-      {chapter.sub_chapters.length === 0 ? (
-        <Text style={styles.hint}>{t("bank.noSubChapters")}</Text>
+      {chapter.lessons.length === 0 ? (
+        <Text style={styles.hint}>{t("bank.noLessons")}</Text>
       ) : (
         <View style={styles.list}>
-          {chapter.sub_chapters.map((subChapter) => (
-            <SubChapterRow key={subChapter.id} subChapter={subChapter} />
+          {chapter.lessons.map((lesson) => (
+            <LessonRow key={lesson.id} lesson={lesson} />
           ))}
         </View>
       )}

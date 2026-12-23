@@ -248,13 +248,13 @@ export interface LessonLink {
  * types. */
 export interface LessonOrderTree {
   books: {
-    chapters: { sub_chapters: { lessons: LessonLink[] }[] }[];
+    chapters: { lessons: LessonLink[] }[];
   }[];
 }
 
 /**
  * The lessons either side of `documentId`, in book order -- chapter, then
- * sub-chapter, then lesson, as the Library lists them -- for the Previous /
+ * lesson, as the Library lists them -- for the Previous /
  * Next buttons at the end of a lesson.
  *
  * Within the lesson's book and across its chapters: the last lesson of a
@@ -267,9 +267,7 @@ export function lessonNeighbours(
   documentId: string,
 ): { previous: LessonLink | null; next: LessonLink | null } {
   for (const book of tree.books) {
-    const lessons = book.chapters.flatMap((chapter) =>
-      chapter.sub_chapters.flatMap((subChapter) => subChapter.lessons),
-    );
+    const lessons = book.chapters.flatMap((chapter) => chapter.lessons);
     const index = lessons.findIndex((lesson) => lesson.id === documentId);
     if (index === -1) continue;
     return {

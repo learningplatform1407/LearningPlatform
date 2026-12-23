@@ -2,7 +2,7 @@ import { plural } from "../../plural";
 
 export const learn = {
   // No `kicker`: the Learn hub is the root of the Library -> Chapter ->
-  // Sub-chapter -> Lesson nesting, so it has no parent section to name, and
+  // Lesson nesting, so it has no parent section to name, and
   // there is no course entity for one to name either. It used to render
   // "Your course" above the title, i.e. "Your course: Learn".
   title: "Learn",
@@ -36,7 +36,6 @@ export const library = {
   empty: "No books yet.",
   uncategorized: "Uncategorized",
   chapters: plural({ one: "{count} chapter", other: "{count} chapters" }),
-  subChapters: plural({ one: "{count} sub-chapter", other: "{count} sub-chapters" }),
   lessons: plural({ one: "{count} lesson", other: "{count} lessons" }),
   newBook: "New book",
   bookTitle: "Title",

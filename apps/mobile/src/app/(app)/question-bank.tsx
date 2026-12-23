@@ -1,4 +1,4 @@
-import type { BankTreeChapter, BankTreeLesson, BankTreeSubChapter } from "@lp/api-client";
+import type { BankTreeChapter, BankTreeLesson } from "@lp/api-client";
 import { sumBankStatsCounts } from "@lp/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -61,38 +61,14 @@ function LessonList({ lessons }: { lessons: BankTreeLesson[] }) {
   );
 }
 
-function SubChapterRow({ subChapter }: { subChapter: BankTreeSubChapter }) {
-  return (
-    <ExpandableRow
-      title={subChapter.title}
-      badge={
-        <ProgressBadge answered={subChapter.answered_count} total={subChapter.question_count} />
-      }
-    >
-      <BankStatsLine counts={subChapter} />
-      <LessonList lessons={subChapter.lessons} />
-    </ExpandableRow>
-  );
-}
-
 function ChapterRow({ chapter }: { chapter: BankTreeChapter }) {
-  const { t } = useI18n();
-  const styles = useStyles();
   return (
     <ExpandableRow
       title={chapter.title}
       badge={<ProgressBadge answered={chapter.answered_count} total={chapter.question_count} />}
     >
       <BankStatsLine counts={chapter} />
-      {chapter.sub_chapters.length === 0 ? (
-        <Text style={styles.hint}>{t("bank.noSubChapters")}</Text>
-      ) : (
-        <View style={styles.list}>
-          {chapter.sub_chapters.map((subChapter) => (
-            <SubChapterRow key={subChapter.id} subChapter={subChapter} />
-          ))}
-        </View>
-      )}
+      <LessonList lessons={chapter.lessons} />
     </ExpandableRow>
   );
 }

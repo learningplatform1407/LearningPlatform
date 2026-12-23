@@ -65,18 +65,11 @@ class ReviewSummaryLesson(BaseModel):
     due_count: int
 
 
-class ReviewSummarySubChapter(BaseModel):
-    id: UUID
-    title: str
-    due_count: int
-    lessons: list[ReviewSummaryLesson]
-
-
 class ReviewSummaryChapter(BaseModel):
     id: UUID
     title: str
     due_count: int
-    sub_chapters: list[ReviewSummarySubChapter]
+    lessons: list[ReviewSummaryLesson]
 
 
 class ReviewSummaryBook(BaseModel):

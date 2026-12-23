@@ -17,20 +17,22 @@ from app.documents.schemas import (
     DocumentVersionResponse,
     LecturePdfResponse,
     ReplaceLectureTextRequest,
+    SectionResponse,
     UploadUrlRequest,
     UploadUrlResponse,
     UpsertLecturePdfRequest,
 )
 from app.documents.service import (
     create_upload_url,
+    get_chapter_summary,
     get_document,
-    get_sub_chapter_summary,
     list_documents,
     record_lesson_view,
     register_document,
     replace_lecture_text,
     upsert_lecture_pdf,
 )
+from app.sections.service import active_sections
 from app.users.service import get_or_create_profile
 
 router = APIRouter(prefix="/v1/documents", tags=["documents"])
@@ -56,8 +58,11 @@ def _to_document_response(db: Session, document: Document) -> DocumentResponse:
         current_version=DocumentVersionResponse.model_validate(document.current_version)
         if document.current_version
         else None,
-        sub_chapter=get_sub_chapter_summary(db, document.sub_chapter_id),
+        chapter=get_chapter_summary(db, document.chapter_id),
         lecture_pdf=LecturePdfResponse.model_validate(lecture_pdf) if lecture_pdf else None,
+        sections=[
+            SectionResponse.model_validate(section) for section in active_sections(db, document.id)
+        ],
     )
 
 
@@ -82,24 +87,22 @@ def create_document(
 
 @router.get("", response_model=list[DocumentSummaryResponse])
 def read_documents(
-    sub_chapter_id: str | None = None,
+    chapter_id: str | None = None,
     _user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[DocumentSummaryResponse]:
-    if sub_chapter_id is None:
+    if chapter_id is None:
         documents = list_documents(db)
-    elif sub_chapter_id == "none":
-        documents = list_documents(db, sub_chapter_id=None, filter_by_sub_chapter=True)
+    elif chapter_id == "none":
+        documents = list_documents(db, chapter_id=None, filter_by_chapter=True)
     else:
         try:
-            parsed_sub_chapter_id = UUID(sub_chapter_id)
+            parsed_chapter_id = UUID(chapter_id)
         except ValueError as exc:
             raise ApiError(
-                422, "invalid_sub_chapter_id", "sub_chapter_id must be a UUID or 'none'"
+                422, "invalid_chapter_id", "chapter_id must be a UUID or 'none'"
             ) from exc
-        documents = list_documents(
-            db, sub_chapter_id=parsed_sub_chapter_id, filter_by_sub_chapter=True
-        )
+        documents = list_documents(db, chapter_id=parsed_chapter_id, filter_by_chapter=True)
     return [_to_summary(document) for document in documents]
 
 

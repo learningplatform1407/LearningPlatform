@@ -55,22 +55,13 @@ const TREE = {
           question_count: 2,
           answered_count: 1,
           ...COUNTS,
-          sub_chapters: [
+          lessons: [
             {
-              id: "sc1",
-              title: "Sub 1.1",
+              id: "d1",
+              title: "Lesson A",
               question_count: 2,
               answered_count: 1,
               ...COUNTS,
-              lessons: [
-                {
-                  id: "d1",
-                  title: "Lesson A",
-                  question_count: 2,
-                  answered_count: 1,
-                  ...COUNTS,
-                },
-              ],
             },
           ],
         },
@@ -144,7 +135,6 @@ test("renders the tree collapsed, and expanding down to a lesson shows its quest
 
   fireEvent.press(screen.getByText("Book A"));
   fireEvent.press(await screen.findByText("Chapter 1"));
-  fireEvent.press(await screen.findByText("Sub 1.1"));
   fireEvent.press(await screen.findByText("Lesson A"));
 
   expect(await screen.findByText("What is 2 + 2?")).toBeTruthy();
@@ -239,7 +229,6 @@ test("answering a question reveals the outcome", async () => {
 
   fireEvent.press(await screen.findByText("Book A"));
   fireEvent.press(await screen.findByText("Chapter 1"));
-  fireEvent.press(await screen.findByText("Sub 1.1"));
   fireEvent.press(await screen.findByText("Lesson A"));
   await screen.findByText("What is 2 + 2?");
 

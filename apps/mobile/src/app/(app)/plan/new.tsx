@@ -36,10 +36,10 @@ import { ConfirmDialog } from "@/lib/ui/confirm-dialog";
 import { Chip, LabelCaps, ScreenHeader, Tag } from "@/lib/ui/primitives";
 import { useTabBarSpace } from "@/lib/ui/layout";
 
-// Topic, chapters, sub-chapters, duration, days; then the preview. Mirrors
+// Topic, chapters, duration, days; then the preview. Mirrors
 // apps/web/src/app/(app)/plan/new/page.tsx, except the custom end date: no
 // date picker ships with the app, so it steps a day at a time.
-const STEP_COUNT = 5;
+const STEP_COUNT = 4;
 const PREVIEW_STEP = STEP_COUNT;
 const PREVIEW_DEBOUNCE_MS = 300;
 
@@ -57,15 +57,11 @@ function toggled<T>(list: T[], item: T): T[] {
 }
 
 function chapterLessons(chapter: BankTreeChapter): number {
-  return chapter.sub_chapters.reduce((sum, sub) => sum + sub.lessons.length, 0);
+  return chapter.lessons.length;
 }
 
 function bookLessons(book: BankTreeBook): number {
   return book.chapters.reduce((sum, chapter) => sum + chapterLessons(chapter), 0);
-}
-
-function subChaptersOf(book: BankTreeBook): string[] {
-  return book.chapters.flatMap((chapter) => chapter.sub_chapters.map((sub) => sub.id));
 }
 
 function CheckRow({
@@ -122,7 +118,6 @@ export default function NewPlanScreen() {
   const [bookIds, setBookIds] = useState<string[]>([]);
   const [bookOrder, setBookOrder] = useState<PlanBookOrder>("parallel");
   const [chapterIds, setChapterIds] = useState<string[]>([]);
-  const [subChapterIds, setSubChapterIds] = useState<string[]>([]);
   const [skipPassed, setSkipPassed] = useState(true);
   const [startTomorrow, setStartTomorrow] = useState(false);
   const [weeks, setWeeks] = useState(2);
@@ -137,18 +132,15 @@ export default function NewPlanScreen() {
   const everyBookHasChapter = books.every((book) =>
     book.chapters.some((chapter) => chapterIds.includes(chapter.id)),
   );
-  const everyBookHasSubChapter = books.every((book) =>
-    subChaptersOf(book).some((id) => subChapterIds.includes(id)),
-  );
   const startDate = today ? (startTomorrow ? addDays(today, 1) : today) : null;
   const endDate = startDate ? (customEnd ?? planEndDate(startDate, weeks)) : null;
 
   const request: LearningPlanRequest | null =
-    books.length > 0 && everyBookHasSubChapter && startDate && endDate && weekdays.length > 0
+    books.length > 0 && everyBookHasChapter && startDate && endDate && weekdays.length > 0
       ? {
           book_ids: bookIds,
           book_order: bookOrder,
-          sub_chapter_ids: subChapterIds,
+          chapter_ids: chapterIds,
           start_date: startDate,
           end_date: endDate,
           weekdays: [...weekdays].sort(),
@@ -159,7 +151,7 @@ export default function NewPlanScreen() {
   const preview = useQuery({
     queryKey: ["learning-plan-preview", debouncedRequest],
     queryFn: () => getApiClient().previewLearningPlan(debouncedRequest!),
-    enabled: debouncedRequest !== null && step >= 2,
+    enabled: debouncedRequest !== null && step >= 1,
     retry: false,
   });
 
@@ -181,29 +173,15 @@ export default function NewPlanScreen() {
     }
     // Dropping a book drops what was chosen in it.
     const chapters = book.chapters.map((chapter) => chapter.id);
-    const subs = subChaptersOf(book);
     setBookIds(bookIds.filter((id) => id !== book.id));
     setChapterIds(chapterIds.filter((id) => !chapters.includes(id)));
-    setSubChapterIds(subChapterIds.filter((id) => !subs.includes(id)));
-  }
-
-  function setChapters(ids: string[]) {
-    setChapterIds(ids);
-    // Every sub-chapter of the chosen chapters starts ticked.
-    setSubChapterIds(
-      books
-        .flatMap((book) => book.chapters)
-        .filter((chapter) => ids.includes(chapter.id))
-        .flatMap((chapter) => chapter.sub_chapters.map((sub) => sub.id)),
-    );
   }
 
   const canContinue =
     (step === 0 && books.length > 0) ||
     (step === 1 && everyBookHasChapter) ||
-    (step === 2 && everyBookHasSubChapter) ||
-    (step === 3 && endDate !== null) ||
-    (step === 4 && weekdays.length > 0);
+    (step === 2 && endDate !== null) ||
+    (step === 3 && weekdays.length > 0);
 
   let body: React.ReactNode = null;
   if (tree.isPending || active.isPending) {
@@ -283,7 +261,7 @@ export default function NewPlanScreen() {
           </Text>
           <Pressable
             accessibilityRole="button"
-            onPress={() => setChapters(allChosen ? [] : allIds)}
+            onPress={() => setChapterIds(allChosen ? [] : allIds)}
           >
             <Text style={styles.link}>
               {allChosen ? t("plan.wizard.selectNone") : t("plan.wizard.selectAll")}
@@ -293,61 +271,27 @@ export default function NewPlanScreen() {
         {books.map((book) => (
           <View key={book.id} style={severalBooks ? styles.group : undefined}>
             {severalBooks && <LabelCaps>{book.title}</LabelCaps>}
-            {book.chapters.map((chapter) => (
-              <CheckRow
-                key={chapter.id}
-                checked={chapterIds.includes(chapter.id)}
-                onToggle={() => setChapters(toggled(chapterIds, chapter.id))}
-                title={chapter.title}
-                detail={t("plan.wizard.lessonCount", { count: chapterLessons(chapter) })}
-              />
-            ))}
+            {book.chapters.map((chapter) => {
+              const passed = chapter.lessons.filter(
+                (lesson) => lesson.completed_lesson_count > 0,
+              ).length;
+              return (
+                <CheckRow
+                  key={chapter.id}
+                  checked={chapterIds.includes(chapter.id)}
+                  onToggle={() => setChapterIds(toggled(chapterIds, chapter.id))}
+                  title={chapter.title}
+                  detail={t("plan.wizard.lessonCount", { count: chapterLessons(chapter) })}
+                  extra={
+                    passed > 0 ? <Tag>{t("plan.wizard.passedCount", { count: passed })}</Tag> : null
+                  }
+                />
+              );
+            })}
           </View>
         ))}
         {severalBooks && chapterIds.length > 0 && !everyBookHasChapter && (
           <Text style={styles.warning}>{t("plan.wizard.eachBookChapters")}</Text>
-        )}
-      </>
-    );
-  } else if (step === 2) {
-    body = (
-      <>
-        <Text style={styles.stepTitle} accessibilityRole="header">
-          {t("plan.wizard.subChaptersTitle")}
-        </Text>
-        <Text style={styles.hint}>{t("plan.wizard.subChaptersHint")}</Text>
-        {books.flatMap((book) =>
-          book.chapters
-            .filter((chapter) => chapterIds.includes(chapter.id))
-            .map((chapter) => (
-              <View key={chapter.id} style={styles.group}>
-                <LabelCaps>
-                  {severalBooks ? `${book.title} · ${chapter.title}` : chapter.title}
-                </LabelCaps>
-                {chapter.sub_chapters.map((sub) => {
-                  const passed = sub.lessons.filter(
-                    (lesson) => lesson.completed_lesson_count > 0,
-                  ).length;
-                  return (
-                    <CheckRow
-                      key={sub.id}
-                      checked={subChapterIds.includes(sub.id)}
-                      onToggle={() => setSubChapterIds(toggled(subChapterIds, sub.id))}
-                      title={sub.title}
-                      detail={t("plan.wizard.lessonCount", { count: sub.lessons.length })}
-                      extra={
-                        passed > 0 ? (
-                          <Tag>{t("plan.wizard.passedCount", { count: passed })}</Tag>
-                        ) : null
-                      }
-                    />
-                  );
-                })}
-              </View>
-            )),
-        )}
-        {severalBooks && !everyBookHasSubChapter && (
-          <Text style={styles.warning}>{t("plan.wizard.eachBookSubChapters")}</Text>
         )}
         <CheckRow
           checked={skipPassed}
@@ -357,7 +301,7 @@ export default function NewPlanScreen() {
         />
       </>
     );
-  } else if (step === 3 && startDate && endDate) {
+  } else if (step === 2 && startDate && endDate) {
     body = (
       <>
         <Text style={styles.stepTitle} accessibilityRole="header">
@@ -411,7 +355,7 @@ export default function NewPlanScreen() {
         </Text>
       </>
     );
-  } else if (step === 4) {
+  } else if (step === 3) {
     body = (
       <>
         <Text style={styles.stepTitle} accessibilityRole="header">
@@ -512,7 +456,7 @@ export default function NewPlanScreen() {
 
       {/* The summary and the way forward stay put while the choices scroll. */}
       <View style={styles.bar}>
-        {step >= 2 && (
+        {step >= 1 && (
           <View accessibilityLiveRegion="polite">
             {preview.isFetching && !summary && (
               <Text style={styles.hint}>{t("plan.wizard.summaryLoading")}</Text>

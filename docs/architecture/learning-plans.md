@@ -1,6 +1,6 @@
 # Learning plans
 
-A learner picks one or more books, the chapters and sub-chapters they want, an end date
+A learner picks one or more books, the chapters they want, an end date
 and the weekdays they study, and gets a day-by-day schedule of lessons. They
 tick lessons off as they go; falling behind re-spreads what is left. The UI
 calls it **Plan** and it takes the old "Roadmap" slot in the navigation.
@@ -30,7 +30,7 @@ subscriptions (`Subscription.plan_code`), and the two have nothing in common.
    chips, so the schedule lands on real days. Stored as a bitmask, Monday
    bit 0.
 5. **Several books in one plan**, chosen in order, each with at least one
-   sub-chapter (`empty_book` otherwise). The learner chooses how they share
+   chapter (`empty_book` otherwise). The learner chooses how they share
    the days: **side by side** (`book_order = parallel`, the default) or **one
    after another** in the order picked (`sequential`). The books are stored as
    plain ids (`book_ids`), not foreign keys: deleting a book leaves its
@@ -49,8 +49,8 @@ subscriptions (`Subscription.plan_code`), and the two have nothing in common.
 
 `schedule.py` is pure: dates and minutes in, a date per lesson out.
 
-- Lessons stay in **book order** (chapter, sub-chapter, lesson), whatever
-  order the request listed the sub-chapters in, and are never split.
+- Lessons stay in **book order** (chapter, then lesson), whatever order the
+  request listed the chapters in, and are never split.
 - With several books, `sequential` puts each book's lessons after the
   previous book's; `parallel` mixes them with `interleave()`: each lesson sits
   at the middle of its stretch of its own book's minutes, as a fraction of
@@ -114,6 +114,6 @@ none are left.
 ## 6. Not here yet
 
 Reminders (there is no push or email infrastructure), a final exam built from
-the plan's lessons, offering lessons added later to the chosen sub-chapters
-(`sub_chapter_ids` is stored for that), several plans at once, and per-user
+the plan's lessons, offering lessons added later to the chosen chapters
+(`chapter_ids` is stored for that), several plans at once, and per-user
 time zones.

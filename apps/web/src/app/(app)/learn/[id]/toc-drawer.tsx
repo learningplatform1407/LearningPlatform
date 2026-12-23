@@ -34,14 +34,14 @@ const LESSON_LINK =
  * lesson.
  *
  * It shows the whole chapter the lesson belongs to: the chapter's title on
- * top, then each sub-chapter (bold, a step larger than its lessons) with its
- * lessons beneath, so the reader can move to any lesson in the chapter. The
+ * top, then its lessons beneath, so the reader can move to any lesson in the
+ * chapter. The
  * lesson being read is marked, with its own headings nested under it.
  * Opening another lesson keeps the drawer open (`toc=1` on the link).
  *
  * The chapter comes from the content tree the Library and the Question Bank
  * already load -- one request for the whole hierarchy, shared through the
- * query cache -- rather than a list request per sub-chapter.
+ * query cache -- rather than a list request per chapter.
  */
 export function TocDrawer({
   open,
@@ -75,7 +75,7 @@ export function TocDrawer({
     queryFn: () => getBrowserApiClient().getQuestionBankTree(),
     enabled: open && chapter !== null,
   });
-  // A lesson with no sub-chapter sits in the Uncategorized bucket.
+  // A lesson with no chapter sits in the Uncategorized bucket.
   const uncategorized = useQuery({
     queryKey: ["documents", "none"],
     queryFn: () => getBrowserApiClient().listDocuments("none"),
@@ -148,18 +148,12 @@ export function TocDrawer({
               {t("lesson.toc.loadFailed")}
             </p>
           )}
-          {chapterNode?.sub_chapters.map((subChapter) => (
-            <section key={subChapter.id} className="mb-md">
-              <h3 className="mb-1 ml-1.5 text-[15px] leading-[1.3] font-extrabold text-foreground">
-                {subChapter.title}
-              </h3>
-              {subChapter.lessons.length > 0 ? (
-                <ul className="flex flex-col">{subChapter.lessons.map(lessonItem)}</ul>
-              ) : (
-                <p className="px-2 text-sm text-muted-foreground">{t("bank.noLessons")}</p>
-              )}
-            </section>
-          ))}
+          {chapterNode &&
+            (chapterNode.lessons.length > 0 ? (
+              <ul className="flex flex-col">{chapterNode.lessons.map(lessonItem)}</ul>
+            ) : (
+              <p className="px-2 text-sm text-muted-foreground">{t("bank.noLessons")}</p>
+            ))}
         </>
       ) : (
         <>

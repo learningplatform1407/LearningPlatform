@@ -9,7 +9,6 @@ export const exams = {
   selected: "{count} selected",
   loadingTopics: "Loading topics...",
   wholeChapter: "whole chapter",
-  all: "all",
   tags: "Tags",
   tagsSelected: plural({ one: "{count} tag selected", other: "{count} tags selected" }),
   searchTags: "Search tags...",
