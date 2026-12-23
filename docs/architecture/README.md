@@ -43,6 +43,9 @@ the system grows.
   across a text replace and is retired rather than deleted, and how a
   question's section comes from its source quotes while the question stays
   listed per lesson.
+- [`text-sheet.md`](./text-sheet.md) — the Text view as a fixed sheet: one
+  width and type on every device, scaled to the screen, so ink drawn on it
+  (stored per block) lands on the same words everywhere.
 - [`lecture-pdf-ink.md`](./lecture-pdf-ink.md) — the official reference PDF a
   lesson carries alongside its lecture text, and per-learner freehand ink on
   it. Records why it is a separate table rather than a `DocumentVersion`

@@ -687,6 +687,18 @@ export const lessonPageInkUpdateRequestSchema = z.object({
   highlights: z.array(pageHighlightSchema).optional(),
 });
 
+/** A stroke on the lesson's Text sheet (docs/architecture/text-sheet.md):
+ * anchored to block `block_index`, its points relative to that block's
+ * top-left corner in fractions of the sheet's width. */
+export const textStrokeSchema = strokeSchema.extend({
+  block_index: z.number().int().min(0),
+});
+
+/** One user's ink on one lesson's Text view. A PUT replaces the array. */
+export const lessonTextInkSchema = z.object({
+  strokes: z.array(textStrokeSchema),
+});
+
 /** The words on a PDF page with their boxes ([x0, y0, x1, y1] in page
  * units), for clients whose PDF view exposes no text (mobile). `line`
  * groups the words of one printed line. */

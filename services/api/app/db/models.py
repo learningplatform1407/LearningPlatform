@@ -25,6 +25,7 @@ from app.questions.models import Question, QuestionTag, Tag
 from app.quizzes.models import QuizSession, QuizSessionQuestion
 from app.sections.models import Section
 from app.social.models import Follow
+from app.text_ink.models import LessonTextInk
 from app.users.models import AccountSettings, Consent, Profile
 
 __all__ = [
@@ -49,6 +50,7 @@ __all__ = [
     "LearningPlanLesson",
     "LecturePdf",
     "LessonPageInk",
+    "LessonTextInk",
     "LessonView",
     "NotebookEntry",
     "Profile",

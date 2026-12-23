@@ -40,9 +40,13 @@ const markClozeCard = vi.fn();
 const unmarkClozeCard = vi.fn();
 const getActiveLearningPlan = vi.fn();
 const setPlanLessonDone = vi.fn();
+const getTextInk = vi.fn();
+const updateTextInk = vi.fn();
 
 vi.mock("@/lib/api-client.browser", () => ({
   getBrowserApiClient: () => ({
+    getTextInk,
+    updateTextInk,
     getDocument,
     listAnnotations,
     createAnnotation,
@@ -200,6 +204,10 @@ function renderPage() {
 
 beforeEach(() => {
   searchParams = new URLSearchParams();
+  getTextInk.mockReset().mockResolvedValue({ strokes: [] });
+  updateTextInk
+    .mockReset()
+    .mockImplementation((_id: string, data: unknown) => Promise.resolve(data));
   getActiveLearningPlan.mockReset().mockResolvedValue({ today: "2026-10-12", plan: null });
   setPlanLessonDone.mockReset();
   getDocument.mockReset();
@@ -841,17 +849,69 @@ describe("LecturePage", () => {
     expect(createAnnotation).not.toHaveBeenCalled();
   });
 
-  test("the pen is offered only in PDF mode, and says so in Text mode", async () => {
+  test("the pen draws on the Text sheet, and the stroke is saved against its paragraph", async () => {
     getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
 
     renderPage();
-    await screen.findByText(para("Hello world"));
+    const paragraph = await screen.findByText(para("Hello world"));
 
     const pen = screen.getByRole("button", { name: "Pen" });
-    expect(pen).toHaveAttribute("aria-disabled", "true");
+    expect(pen).not.toHaveAttribute("aria-disabled", "true");
     await userEvent.setup().click(pen);
-    expect(pen).not.toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("The pen draws on PDF pages.");
+    expect(pen).toHaveAttribute("aria-pressed", "true");
+
+    const sheet = paragraph.closest("article")!;
+    fireEvent.pointerDown(sheet, { pointerId: 1, clientX: 10, clientY: 5, button: 0 });
+    fireEvent.pointerMove(sheet, { pointerId: 1, clientX: 40, clientY: 8 });
+    fireEvent.pointerUp(sheet, { pointerId: 1, clientX: 40, clientY: 8 });
+
+    await waitFor(() => expect(updateTextInk).toHaveBeenCalledTimes(1));
+    const [, body] = updateTextInk.mock.calls[0]!;
+    expect(body.strokes).toHaveLength(1);
+    expect(body.strokes[0].block_index).toBe(0);
+    expect(body.strokes[0].points.length).toBeGreaterThanOrEqual(2);
+    expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(1);
+  });
+
+  test("undo takes a stroke back off the Text sheet", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    getTextInk.mockResolvedValue({
+      strokes: [
+        {
+          block_index: 0,
+          color: "#1E7FE0",
+          width: 0.005,
+          points: [
+            { x: 0.1, y: 0, pressure: null },
+            { x: 0.2, y: 0.01, pressure: null },
+          ],
+        },
+      ],
+    });
+
+    renderPage();
+    const paragraph = await screen.findByText(para("Hello world"));
+    const sheet = paragraph.closest("article")!;
+    await waitFor(() => expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(1));
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Eraser" }));
+    // The jsdom sheet is unmeasured, so the paragraph sits at the top: (42, 0)
+    // in sheet units is on the stroke.
+    const rect = sheet.getBoundingClientRect();
+    fireEvent.pointerDown(sheet, {
+      pointerId: 2,
+      clientX: rect.left + 42,
+      clientY: rect.top + 2,
+      button: 0,
+    });
+    fireEvent.pointerUp(sheet, { pointerId: 2, clientX: rect.left + 42, clientY: rect.top + 2 });
+    await waitFor(() => expect(updateTextInk).toHaveBeenLastCalledWith("d1", { strokes: [] }));
+    expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(1));
+    expect(updateTextInk).toHaveBeenCalledTimes(2);
   });
 
   test("clicking a highlight with no tool does not delete it — only the eraser can", async () => {
@@ -2205,20 +2265,29 @@ describe("the text-size control", () => {
     };
   }
 
-  test("is not offered over a PDF page, which has no type to resize", async () => {
+  test("is not offered on either lesson view: both are sheets you draw on, sized by zoom", async () => {
     getDocument.mockResolvedValue(pdfDocument());
     renderPage();
     await screen.findByText(para("Hello world"));
 
-    // Text mode: offered.
-    expect(screen.getByRole("button", { name: "Text size" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Text size" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Zoom in" }).length).toBeGreaterThan(0);
 
     await userEvent.setup().click(screen.getByRole("button", { name: "PDF" }));
     await screen.findByTestId("pdf-lesson-view");
-
-    // PDF mode: gone, rather than there and dead. The zoom dots are the
-    // equivalent over there.
     expect(screen.queryByRole("button", { name: "Text size" })).not.toBeInTheDocument();
+  });
+
+  test("zooming the Text view scales the sheet, not the type", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    renderPage();
+    await screen.findByText(para("Hello world"));
+
+    const sheet = screen.getByTestId("text-sheet");
+    const before = Number(sheet.dataset.scale);
+    await userEvent.setup().click(screen.getAllByRole("button", { name: "Zoom in" })[0]!);
+    expect(Number(sheet.dataset.scale)).toBeCloseTo(before * 1.25);
+    expect(sheet.querySelector("article")!.style.fontSize).toBe("15px");
   });
 
   test("is offered on Review, which is prose whichever mode the lesson is in", async () => {

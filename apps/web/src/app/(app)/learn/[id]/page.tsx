@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { Annotation, AnnotationCreateRequest } from "@lp/contracts";
+import type { Annotation, AnnotationCreateRequest, TextStroke } from "@lp/contracts";
 import {
+  ANNOTATION_UNDO_LIMIT,
   clearHighlightRange,
   pushAnnotationUndo,
   recreateRequest,
@@ -50,9 +51,11 @@ import { TocDrawer, type TocHeading } from "./toc-drawer";
 import { ToolNotch } from "./tool-notch";
 import { useLessonKeys } from "./use-lesson-keys";
 import { useTabSwipe } from "./use-tab-swipe";
+import { useTextInk } from "./use-text-ink";
 
 const TEXT_SCALE_KEY = "lp-text-scale";
 const ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 250, 300] as const;
+const TEXT_ZOOM_STEPS = [75, 100, 125, 150, 175, 200] as const;
 
 function readTextScale(): TextScale {
   try {
@@ -104,12 +107,15 @@ export default function LecturePage() {
   );
   const [titleScrolledAway, setTitleScrolledAway] = useState(false);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
-  const undoStack = useRef<AnnotationUndoOp<Annotation>[]>([]);
+  // The Text view's history: annotation changes, and ink changes (`ink` is
+  // the sheet's strokes before the change).
+  const undoStack = useRef<(AnnotationUndoOp<Annotation> & { ink?: TextStroke[] })[]>([]);
   const [undoDepth, setUndoDepth] = useState(0);
   const pdfRef = useRef<PdfLessonHandle>(null);
   const [pdfCanUndo, setPdfCanUndo] = useState(false);
   const [pdfOutline, setPdfOutline] = useState<PdfOutlineItem[]>([]);
   const [zoom, setZoom] = useState(100);
+  const [textZoom, setTextZoom] = useState(100);
   const handleOutline = useCallback((items: PdfOutlineItem[]) => setPdfOutline(items), []);
 
   const { data, isPending, isError, error } = useQuery({
@@ -133,6 +139,7 @@ export default function LecturePage() {
   // real reason on the library page instead, where the upload happens.
   const readyLecturePdf = data?.lecture_pdf?.status === "ready" ? data.lecture_pdf : null;
   const mode: LessonViewMode = readyLecturePdf ? viewMode : "text";
+  const textInk = useTextInk(params.id, version?.status === "ready");
 
   const { data: annotations = [] } = useQuery({
     queryKey: ["annotations", params.id],
@@ -220,7 +227,20 @@ export default function LecturePage() {
       toast(t("lesson.nothingToUndo"));
       return;
     }
+    if (op.ink) {
+      textInk.save(op.ink);
+      return;
+    }
     await apply(op.created, op.removed.map(recreateRequest));
+  }
+
+  function changeInk(next: TextStroke[], before: TextStroke[]) {
+    undoStack.current = [
+      ...undoStack.current.slice(-(ANNOTATION_UNDO_LIMIT - 1)),
+      { created: [], removed: [], ink: before },
+    ];
+    setUndoDepth(undoStack.current.length);
+    textInk.save(next);
   }
 
   // -- Marking ---------------------------------------------------------
@@ -413,11 +433,9 @@ export default function LecturePage() {
   function chooseTool(kind: "pen" | "eraser" | "note" | "cloze") {
     if (!toolAvailable(kind, mode)) {
       toast(
-        kind === "pen"
-          ? t("lesson.tools.penPdfOnlyToast")
-          : kind === "cloze"
-            ? t("lesson.tools.reviewWordsTextOnlyToast")
-            : t("lesson.tools.noteTextOnlyToast"),
+        kind === "cloze"
+          ? t("lesson.tools.reviewWordsTextOnlyToast")
+          : t("lesson.tools.noteTextOnlyToast"),
       );
       return;
     }
@@ -575,14 +593,22 @@ export default function LecturePage() {
     viewMode: mode,
     onViewMode: changeViewMode,
     showViewMode: activeTab === "lesson" && readyLecturePdf !== null,
+    // Both views zoom: the Text view is a fixed sheet now, so zoom is how its
+    // type gets bigger (the old text-size control stays on Review only).
     zoom:
-      activeTab === "lesson" && mode === "pdf"
-        ? {
-            percent: zoom,
-            onOut: () => setZoom((z) => ZOOM_STEPS.findLast((step) => step < z) ?? z),
-            onIn: () => setZoom((z) => ZOOM_STEPS.find((step) => step > z) ?? z),
-          }
-        : undefined,
+      activeTab !== "lesson"
+        ? undefined
+        : mode === "pdf"
+          ? {
+              percent: zoom,
+              onOut: () => setZoom((z) => ZOOM_STEPS.findLast((step) => step < z) ?? z),
+              onIn: () => setZoom((z) => ZOOM_STEPS.find((step) => step > z) ?? z),
+            }
+          : {
+              percent: textZoom,
+              onOut: () => setTextZoom((z) => TEXT_ZOOM_STEPS.findLast((step) => step < z) ?? z),
+              onIn: () => setTextZoom((z) => TEXT_ZOOM_STEPS.find((step) => step > z) ?? z),
+            },
   };
 
   return (
@@ -611,11 +637,10 @@ export default function LecturePage() {
         tool={tool}
         viewMode={mode}
         onLessonTab={activeTab === "lesson"}
-        // Review, and the Lesson tab only in Text mode: a PDF page is a
-        // rendered bitmap with no type to resize, so the control was there
-        // and dead. The zoom dots are the equivalent over there. Same
-        // reasoning as DESIGN-13, which stopped at the tab boundary.
-        textScaleAvailable={(activeTab === "lesson" && mode === "text") || activeTab === "review"}
+        // Review only. Both lesson views are fixed sheets you can draw on
+        // (a PDF page, and the Text sheet), so their type is sized by the
+        // zoom dots instead: resizing it would move every drawing.
+        textScaleAvailable={activeTab === "review"}
         canUndo={mode === "pdf" ? pdfCanUndo : undoDepth > 0}
         tocOpen={tocOpen}
         onToggleToc={() => setTocOpen((open) => !open)}
@@ -729,7 +754,9 @@ export default function LecturePage() {
                   blocks={blocks}
                   annotations={annotations}
                   tool={tool}
-                  textScale={textScale}
+                  zoom={textZoom}
+                  strokes={textInk.strokes}
+                  onStrokes={changeInk}
                   onMark={(ranges) => void handleMark(ranges)}
                   onOpenNote={openNote}
                   sources={sourcesByBlock}

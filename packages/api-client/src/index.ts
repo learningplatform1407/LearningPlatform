@@ -33,6 +33,7 @@ import type {
   QuestionImportResult,
   LessonPageInk,
   LessonPageInkUpdateRequest,
+  LessonTextInk,
   PageWords,
   MeResponse,
   NotebookEntry,
@@ -575,6 +576,13 @@ export function createApiClient(config: ApiClientConfig) {
       request<LessonPageInk>(`/v1/documents/${documentId}/pages/${pageNumber}/ink`),
     updatePageInk: (documentId: string, pageNumber: number, data: LessonPageInkUpdateRequest) =>
       request<LessonPageInk>(`/v1/documents/${documentId}/pages/${pageNumber}/ink`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    getTextInk: (documentId: string) =>
+      request<LessonTextInk>(`/v1/documents/${documentId}/text-ink`),
+    updateTextInk: (documentId: string, data: LessonTextInk) =>
+      request<LessonTextInk>(`/v1/documents/${documentId}/text-ink`, {
         method: "PUT",
         body: JSON.stringify(data),
       }),

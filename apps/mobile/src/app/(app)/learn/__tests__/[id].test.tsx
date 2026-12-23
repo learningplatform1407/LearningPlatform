@@ -34,6 +34,9 @@ const mockGetQuestionBankTree = jest.fn();
 const mockGetActiveLearningPlan = jest.fn();
 const mockSetPlanLessonDone = jest.fn();
 
+const mockGetTextInk = jest.fn();
+const mockUpdateTextInk = jest.fn();
+
 jest.mock("@/lib/api-client", () => ({
   getApiClient: () => ({
     getDocument: mockGetDocument,
@@ -61,6 +64,8 @@ jest.mock("@/lib/api-client", () => ({
     getQuestionBankTree: mockGetQuestionBankTree,
     getActiveLearningPlan: mockGetActiveLearningPlan,
     setPlanLessonDone: mockSetPlanLessonDone,
+    getTextInk: mockGetTextInk,
+    updateTextInk: mockUpdateTextInk,
   }),
 }));
 
@@ -201,6 +206,33 @@ async function markLetters(text: string, from: number, to: number, block = 0) {
   fireEvent(paragraph, "responderRelease", { nativeEvent: at(to) });
 }
 
+/**
+ * An eraser pass over letters `from`..`to` of a paragraph on the Text sheet.
+ * The ink surface takes the touch; the paragraph reports one line per
+ * letter, 20pt apart, so a point's y picks the letter.
+ */
+function eraseLetters(text: string, from: number, to: number, block = 0) {
+  fireEvent(screen.getByTestId(`markable-text-${block}`), "textLayout", {
+    nativeEvent: {
+      lines: [...text].map((ch, i) => ({ text: ch, x: 0, y: i * 20, width: 10, height: 20 })),
+    },
+  });
+  fireEvent(screen.getByTestId(`sheet-block-${block}`), "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 300, height: text.length * 20 } },
+  });
+  const surface = screen.getByTestId("text-ink-surface");
+  const at = (i: number) => ({
+    locationX: 5,
+    locationY: i * 20 + 10,
+    pageX: 5,
+    pageY: i * 20 + 10,
+    touches: [{}],
+  });
+  fireEvent(surface, "responderGrant", { nativeEvent: at(from) });
+  fireEvent(surface, "responderMove", { nativeEvent: at(to) });
+  fireEvent(surface, "responderRelease", { nativeEvent: at(to) });
+}
+
 function readyDocumentWithParagraph(text: string) {
   return {
     id: "d1",
@@ -221,6 +253,10 @@ beforeEach(() => {
   mockSetPlanLessonDone.mockReset();
   mockGetQuestionBankTree.mockReset().mockResolvedValue({ books: [], uncategorized_lessons: [] });
   mockGetDocument.mockReset();
+  mockGetTextInk.mockReset().mockResolvedValue({ strokes: [] });
+  mockUpdateTextInk
+    .mockReset()
+    .mockImplementation((_id: string, data: unknown) => Promise.resolve(data));
   mockCreateSignedUrl.mockReset();
   mockListAnnotations.mockReset().mockResolvedValue([]);
   mockCreateAnnotation.mockReset().mockResolvedValue({});
@@ -1526,7 +1562,7 @@ test("the eraser splits a highlight when the erased words are in the middle", as
   await screen.findByText("alpha beta gamma delta");
 
   fireEvent.press(screen.getByLabelText("Eraser"));
-  await markLetters("alpha beta gamma delta", 6, 15); // "beta gamma"
+  eraseLetters("alpha beta gamma delta", 6, 15); // "beta gamma"
 
   await waitFor(() => expect(mockDeleteAnnotation).toHaveBeenCalledWith("d1", "a1"));
   expect(mockCreateAnnotation).toHaveBeenCalledWith("d1", {
@@ -1567,7 +1603,7 @@ test("the eraser removes a highlight entirely with no remainder when fully erase
   await screen.findByText("Hello world");
 
   fireEvent.press(screen.getByLabelText("Eraser"));
-  await markLetters("Hello world", 0, 4); // "Hello"
+  eraseLetters("Hello world", 0, 4); // "Hello"
 
   await waitFor(() => expect(mockDeleteAnnotation).toHaveBeenCalledWith("d1", "a1"));
   expect(mockCreateAnnotation).not.toHaveBeenCalled();
@@ -1967,8 +2003,8 @@ test("in the PDF view the same tools are in the tool notch, plus the pen", async
 
   renderScreen();
   await screen.findByText("Hello world");
-  // Over the text the pen is greyed out: it draws on PDF pages only.
-  expect(screen.getByLabelText("Pen — PDF view only")).toBeTruthy();
+  // The pen draws over the text too: it is a fixed sheet now.
+  expect(screen.getByLabelText("Pen")).toBeTruthy();
 
   fireEvent.press(screen.getByText("PDF"));
   fireEvent.press(await screen.findByLabelText("Highlight — green"));
@@ -2130,12 +2166,81 @@ test("the tool notch stays reachable with the pen in hand", async () => {
   // it used to render and do nothing at all.
   expect(screen.queryByLabelText("Text size")).toBeNull();
 
-  // In Text mode it is there, and reachable rather than under the tab bar.
+  // Nor over the Text view: that is a sheet you draw on too, sized by a
+  // pinch, so resizing its type would move every drawing.
   fireEvent.press(screen.getByText("Text"));
   await screen.findByText("Hello world");
-  const textSize = screen.getByLabelText("Text size");
-  fireEvent.press(textSize);
-  expect(textSize).toBeTruthy();
+  expect(screen.queryByLabelText("Text size")).toBeNull();
+});
+
+test("the pen draws on the Text sheet, and the stroke is saved against its paragraph", async () => {
+  mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+
+  renderScreen();
+  await screen.findByText("Hello world");
+  fireEvent.press(screen.getByLabelText("Pen"));
+  // Drawing, not scrolling.
+  expect(screen.getByTestId("lesson-scroll").props.scrollEnabled).toBe(false);
+
+  fireEvent(screen.getByTestId("sheet-block-0"), "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 48 } },
+  });
+  const surface = screen.getByTestId("text-ink-surface");
+  const at = (x: number, y: number) => ({
+    locationX: x,
+    locationY: y,
+    pageX: x,
+    pageY: y,
+    touches: [{}],
+  });
+  fireEvent(surface, "responderGrant", { nativeEvent: at(10, 10) });
+  fireEvent(surface, "responderMove", { nativeEvent: at(60, 14) });
+  fireEvent(surface, "responderRelease", { nativeEvent: at(60, 14) });
+
+  await waitFor(() => expect(mockUpdateTextInk).toHaveBeenCalledTimes(1));
+  const [, body] = mockUpdateTextInk.mock.calls[0]!;
+  expect(body.strokes).toHaveLength(1);
+  expect(body.strokes[0].block_index).toBe(0);
+  expect(body.strokes[0].points).toHaveLength(2);
+
+  // And undo takes it back off.
+  fireEvent.press(screen.getByLabelText("Undo"));
+  await waitFor(() => expect(mockUpdateTextInk).toHaveBeenLastCalledWith("d1", { strokes: [] }));
+});
+
+test("the eraser rubs out a stroke on the Text sheet", async () => {
+  mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+  mockGetTextInk.mockResolvedValue({
+    strokes: [
+      {
+        block_index: 0,
+        color: "#1E7FE0",
+        width: 0.005,
+        points: [
+          { x: 0.1, y: 0.02, pressure: null },
+          { x: 0.3, y: 0.02, pressure: null },
+        ],
+      },
+    ],
+  });
+
+  renderScreen();
+  await screen.findByText("Hello world");
+  fireEvent(screen.getByTestId("sheet-block-0"), "layout", {
+    nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 48 } },
+  });
+  await waitFor(() => expect(screen.getAllByTestId("skia-path")).toHaveLength(1));
+
+  fireEvent.press(screen.getByLabelText("Eraser"));
+  const surface = screen.getByTestId("text-ink-surface");
+  const scale = Number(screen.getByTestId("text-sheet").props.style.width) / 420;
+  // On the stroke: 20% of the sheet across, 0.02 of its width down.
+  const at = { locationX: 84 * scale, locationY: 8.4 * scale, pageX: 0, pageY: 0, touches: [{}] };
+  fireEvent(surface, "responderGrant", { nativeEvent: at });
+  fireEvent(surface, "responderRelease", { nativeEvent: at });
+
+  await waitFor(() => expect(mockUpdateTextInk).toHaveBeenCalledWith("d1", { strokes: [] }));
+  expect(screen.queryAllByTestId("skia-path")).toHaveLength(0);
 });
 
 test("a lesson in the active plan can be marked studied at its end", async () => {

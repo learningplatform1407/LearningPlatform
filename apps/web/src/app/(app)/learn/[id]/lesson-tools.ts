@@ -33,12 +33,12 @@ export function pickSwatch(tool: LessonTool, color: SwatchIndex): LessonTool {
   return { kind: "highlight", color };
 }
 
-/** Whether a tool can be used in a given view. The pen draws on PDF pages
- * only; notes anchor to lesson text only (PDF highlights have no notes), and
- * so do review words -- a cloze card is a pair of offsets into an extracted
- * paragraph, which only the text view renders. */
+/** Whether a tool can be used in a given view. The pen draws in both (the
+ * Text view is a fixed sheet, docs/architecture/text-sheet.md); notes anchor
+ * to lesson text only (PDF highlights have no notes), and so do review words
+ * -- a cloze card is a pair of offsets into an extracted paragraph, which
+ * only the text view renders. */
 export function toolAvailable(kind: NonNullable<LessonTool>["kind"], mode: LessonViewMode) {
-  if (kind === "pen") return mode === "pdf";
   if (kind === "note" || kind === "cloze") return mode === "text";
   return true;
 }

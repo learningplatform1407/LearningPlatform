@@ -158,12 +158,10 @@ export function ToolNotch({
         )}
         <ToolButton
           label={t("lesson.tools.pen")}
-          title={viewMode === "pdf" ? t("lesson.tools.penTitle") : t("lesson.tools.penPdfOnly")}
+          title={t("lesson.tools.penTitle")}
           pressed={penMode}
-          dimmed={!onLessonTab || !toolAvailable("pen", viewMode)}
-          onClick={guard(toolAvailable("pen", viewMode), t("lesson.tools.penPdfOnlyToast"), () =>
-            onTool("pen"),
-          )}
+          dimmed={!onLessonTab}
+          onClick={guard(true, "", () => onTool("pen"))}
         >
           <PenIcon />
         </ToolButton>

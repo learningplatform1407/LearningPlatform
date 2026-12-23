@@ -33,6 +33,7 @@ from app.questions.router import bank_router, tags_router
 from app.questions.router import router as questions_router
 from app.quizzes.router import router as quiz_sessions_router
 from app.social.router import router as social_router
+from app.text_ink.router import router as text_ink_router
 from app.users.router import router as users_router
 
 configure_logging()
@@ -56,6 +57,7 @@ app.include_router(chapters_router)
 app.include_router(documents_router)
 app.include_router(annotations_router)
 app.include_router(ink_router)
+app.include_router(text_ink_router)
 app.include_router(page_words_router)
 app.include_router(page_image_router)
 app.include_router(notebook_router)
