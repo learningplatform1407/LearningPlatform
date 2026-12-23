@@ -202,6 +202,22 @@ centred, so the room beside it is the same on both sides. The margin therefore
 grows with the window — nothing at 1024px, 128px at 1280px, 208px at 1440px —
 and stops at `MARGIN_FRACTION` of the page, which it reaches around 1484px.
 
+**And it is measured against wherever the notch currently is.** The notch slides
+`TOC_WIDTH` right when the contents drawer opens, so the left margin gives way
+to it and the right mirrors the retreat: 230px becomes 168px at 1920px, and
+below about 1600px there is no room left between a 280px drawer, the notch and
+the page, so the margins go to nothing until the drawer closes.
+
+The first version froze the measurement at the notch's resting position, on the
+theory that resizing the margins would disturb the ink in them. It does not —
+the ink layer's viewBox and the row it draws into scale together, so a stroke
+sits at `marginWidth + x · pageWidth` whatever the margin is, and a narrower
+margin shows less of itself rather than moving what it holds. What the frozen
+position did cause was the drawer opening across the first ten pixels or so of
+the left margin, hiding ink written there. The page never moves either way: the
+row is centred in a box that is the column plus both margins, so the page's left
+edge stays on the column's whatever the margins do.
+
 The cap is not tidiness. An `x` is stored as a fraction of the **page**, so an
 uncapped margin would be 49% of the page at 1920px and 83% at 2560px, and a
 note written out at `-0.8` would fall outside the margin on every narrower

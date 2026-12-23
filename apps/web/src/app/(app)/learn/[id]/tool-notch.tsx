@@ -15,6 +15,7 @@ import {
   type SwatchIndex,
   type TextScale,
 } from "./lesson-tools";
+import { TOC_WIDTH } from "./toc-drawer";
 
 /**
  * The lesson's tools, in a notch glued to the left edge (design.md §5).
@@ -78,7 +79,7 @@ export function ToolNotch({
         role="toolbar"
         aria-label={t("lesson.tools.label")}
         aria-orientation="vertical"
-        style={{ left: tocOpen ? 280 : 0 }}
+        style={{ left: tocOpen ? TOC_WIDTH : 0 }}
         className="fixed top-1/2 z-[60] flex w-[42px] -translate-y-1/2 flex-col items-center gap-[3px] rounded-r-xl border border-l-0 border-border bg-background px-[5px] py-1.5 shadow-edge-left transition-[left] duration-[250ms] ease-in-out"
       >
         <ToolButton

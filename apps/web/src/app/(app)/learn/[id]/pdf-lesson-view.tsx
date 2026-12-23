@@ -32,6 +32,7 @@ import { createClient } from "@/lib/supabase/client";
 import { useI18n } from "@/lib/i18n";
 
 import { colorName, type LessonTool } from "./lesson-tools";
+import { TOC_WIDTH } from "./toc-drawer";
 import {
   highlightHit,
   rectsForRange,
@@ -73,11 +74,17 @@ const RENDER_MARGIN = "1200px 0px";
 const PAGE_GAP = 16;
 
 /** The tool notch is a fixed strip down the window's left edge, `w-[42px]`
- * wide (tool-notch.tsx), and the writing margins clear it by `NOTCH_GAP`.
- * Measured against the notch's resting position rather than its live one: it
- * slides 280px right when the table of contents opens, and resizing the
- * margins on every contents toggle would move all the ink in them. The drawer
- * covers the left margin while it is open, as it already covers the page. */
+ * wide (tool-notch.tsx), and the writing margins start `NOTCH_GAP` clear of
+ * it -- wherever it currently is. It slides `TOC_WIDTH` right when the table
+ * of contents opens, and the margins give way to it.
+ *
+ * They used to be measured against the notch's resting position instead, on
+ * the theory that resizing them would disturb the ink in them. It does not:
+ * the ink layer's viewBox and the row it is drawn into scale together, so a
+ * stroke's position is `marginWidth + x * pageWidth` whatever the margin is --
+ * a narrower margin shows less of itself, it does not move what it holds. What
+ * the frozen position did cause was the drawer opening across the first few
+ * pixels of the left margin, covering ink written there. */
 const NOTCH_WIDTH = 42;
 const NOTCH_GAP = 10;
 
@@ -114,6 +121,9 @@ interface PdfLessonViewProps {
   tool?: LessonTool;
   /** Page width as a percentage of the reading column. */
   zoom?: number;
+  /** Whether the contents drawer is open, which is what the tool notch -- and
+   * so the writing margins beside it -- stands clear of. */
+  tocOpen?: boolean;
   onUndoChange?: (canUndo: boolean) => void;
   onOutline?: (items: PdfOutlineItem[]) => void;
   /** Passages to paint in the quiz-source orange ("See in lesson"). */
@@ -134,6 +144,7 @@ export function PdfLessonView({
   pageCount,
   tool = null,
   zoom = 100,
+  tocOpen = false,
   onUndoChange,
   onOutline,
   sourceQuotes = null,
@@ -226,13 +237,15 @@ export function PdfLessonView({
     const measure = () => {
       const rect = column.getBoundingClientRect();
       const width = rect.width;
-      // Everything to the left of the page that the notch is not using. The
-      // column is centred, so the same room exists on the right, which is
-      // what lets one number size both margins.
+      // Everything to the left of the page that neither the notch nor the
+      // drawer behind it is using. The column is centred, so the same room
+      // exists on the right, which is what lets one number size both margins.
+      //
       // Floored, never rounded: rounding up claims half a pixel the gutter
       // does not have, and the row is then wider than the box it sits in --
       // which is a horizontal scrollbar on every lesson at 100%.
-      const gutter = Math.max(0, Math.floor(rect.left - (NOTCH_WIDTH + NOTCH_GAP)));
+      const notchRight = (tocOpen ? TOC_WIDTH : 0) + NOTCH_WIDTH;
+      const gutter = Math.max(0, Math.floor(rect.left - (notchRight + NOTCH_GAP)));
       // Compared rather than set blindly: a ResizeObserver fires for its own
       // reasons, and a fresh object every time would re-render the whole
       // column of pages for no change.
@@ -248,7 +261,10 @@ export function PdfLessonView({
     // column alone would never see.
     observer.observe(document.documentElement);
     return () => observer.disconnect();
-  }, [pdfDoc]);
+    // `tocOpen` is in here because opening the drawer resizes nothing -- it is
+    // an overlay -- so neither observer would fire, yet the notch has moved
+    // and the gutter with it.
+  }, [pdfDoc, tocOpen]);
 
   // Zoom keeps the middle of the screen still.
   //
@@ -458,6 +474,14 @@ export function PdfLessonView({
       <div
         ref={scrollRef}
         style={{ marginLeft: -fitMarginWidth, marginRight: -fitMarginWidth }}
+        // Deliberately not transitioned to match the notch's 250ms slide. The
+        // page rows take their new width in the same render, so an animating
+        // box around already-resized content is briefly narrower than what it
+        // holds while the drawer *closes* -- which is a horizontal scrollbar
+        // appearing and vanishing for a quarter of a second on any platform
+        // that draws them in the layout. The page itself never moves either
+        // way (the row is centred, so its left edge stays at the column's),
+        // so what snaps is an all-but-empty strip beside it.
         className="overflow-x-auto overscroll-x-contain"
       >
         {pageWidth > 0 &&

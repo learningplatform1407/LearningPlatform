@@ -12,6 +12,19 @@ export interface TocHeading {
   label: string;
 }
 
+/**
+ * How wide the drawer is, and so how far everything that has to stand clear
+ * of it moves when it opens: the tool notch slides by exactly this, and the
+ * PDF reader's writing margins start clear of the notch's new position.
+ *
+ * Exported rather than left as a `w-[280px]` for each of them to copy -- the
+ * reader's left margin was overlapping the drawer by the few pixels that
+ * separate "roughly 280" from the real edge. Applied as a width below, so the
+ * class and this constant cannot say different things. `max-w-[85vw]` still
+ * caps it on a narrow screen, where there is no room for a margin anyway.
+ */
+export const TOC_WIDTH = 280;
+
 const LESSON_LINK =
   "block rounded-sm px-2 py-1.5 text-toc leading-[1.3] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:font-extrabold aria-[current=page]:text-foreground";
 
@@ -120,7 +133,8 @@ export function TocDrawer({
     <nav
       data-no-swipe
       aria-label={t("lesson.toc.title")}
-      className={`fixed top-0 bottom-0 left-0 z-[59] w-[280px] max-w-[85vw] ${slideIn ? "animate-[drawer-in-left_0.25s_ease]" : ""} motion-reduce:animate-none overflow-y-auto border-r border-border bg-background pt-[calc(22px+env(safe-area-inset-top,0px))] pr-3 pb-[22px] pl-3.5`}
+      style={{ width: TOC_WIDTH }}
+      className={`fixed top-0 bottom-0 left-0 z-[59] max-w-[85vw] ${slideIn ? "animate-[drawer-in-left_0.25s_ease]" : ""} motion-reduce:animate-none overflow-y-auto border-r border-border bg-background pt-[calc(22px+env(safe-area-inset-top,0px))] pr-3 pb-[22px] pl-3.5`}
     >
       {chapter ? (
         <>
