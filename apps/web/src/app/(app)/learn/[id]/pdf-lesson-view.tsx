@@ -16,7 +16,14 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { LessonPageInk, PageHighlight, Stroke, StrokePoint } from "@lp/contracts";
-import { clearHighlightRects, highlightIndex, pageColors, PEN_SIZE_SCALE } from "@lp/ui";
+import {
+  clearHighlightRects,
+  highlightIndex,
+  pageColors,
+  pdfPageLayout,
+  PEN_SIZE_SCALE,
+  zoomAnchoredOffset,
+} from "@lp/ui";
 
 import { useToast } from "@/components/toast";
 import { scrollBehavior } from "@/lib/use-media-query";
@@ -27,7 +34,6 @@ import { useI18n } from "@/lib/i18n";
 import { colorName, type LessonTool } from "./lesson-tools";
 import {
   highlightHit,
-  pageLayout,
   rectsForRange,
   strokeHit,
   strokePath,
@@ -61,6 +67,10 @@ const SIGNED_URL_TTL_SECONDS = 8 * 60 * 60;
 /** Pages within this distance of the viewport are rendered; further ones
  * release their canvas, so a 400-page book doesn't hold 400 bitmaps. */
 const RENDER_MARGIN = "1200px 0px";
+
+/** The gap below each page at 100%, matching `--spacing-md`. An inline style
+ * rather than `mb-md` because it scales with the zoom. */
+const PAGE_GAP = 16;
 
 const UNDO_LIMIT = 80;
 const TWO_FINGER_TAP_MS = 380;
@@ -211,6 +221,44 @@ export function PdfLessonView({
     return () => observer.disconnect();
   }, [pdfDoc]);
 
+  // Zoom keeps the middle of the screen still.
+  //
+  // Wider pages are laid out from the column's top-left corner, so on their
+  // own the two scroll offsets leave the reader pinned there: zooming in
+  // marched the page's top-left corner into view and carried whatever was
+  // being read off the bottom-right. Both axes are re-anchored about the
+  // centre of the viewport -- `scrollLeft` inside the column, the window for
+  // the vertical, since the pages are in the document's own flow and it is
+  // the window that scrolls them.
+  //
+  // A layout effect, not an effect: the pages are already their new size by
+  // the time this runs (their width and height are inline styles from the
+  // same render), and writing the offsets before paint is what keeps the
+  // correction from being a visible jump.
+  const zoomRef = useRef(zoom);
+  useLayoutEffect(() => {
+    const previous = zoomRef.current;
+    zoomRef.current = zoom;
+    const column = columnRef.current;
+    if (!column || previous === zoom) return;
+    const ratio = zoom / previous;
+
+    column.scrollLeft = zoomAnchoredOffset(column.scrollLeft, column.clientWidth, ratio);
+
+    // Measured rather than remembered: everything above the column (the
+    // notch, the title) keeps its height through a zoom, but a re-render
+    // between two zooms could have changed it, and reading it is cheap.
+    const columnTop = column.getBoundingClientRect().top + window.scrollY;
+    const into = window.scrollY - columnTop;
+    // Only once the column is what's on screen. Zooming while the header is
+    // still in view should not yank the reader down into page one.
+    if (into + window.innerHeight / 2 <= 0) return;
+    window.scrollTo({
+      top: columnTop + zoomAnchoredOffset(into, window.innerHeight, ratio),
+      behavior: "instant",
+    });
+  }, [zoom]);
+
   // The PDF's own outline feeds the table of contents in PDF mode.
   useEffect(() => {
     if (!pdfDoc || !onOutline) return;
@@ -328,12 +376,22 @@ export function PdfLessonView({
   // its place next to the words at every zoom and on every screen, and every
   // mark already made on a page is untouched by turning margins on. Only
   // highlights stay clamped to the sheet, because they anchor to words.
-  const { pageWidth, marginWidth } = pageLayout(Math.round((columnWidth * zoom) / 100), margins);
+  const { pageWidth, marginWidth } = pdfPageLayout(Math.round((columnWidth * zoom) / 100), margins);
+  // The gap below each page scales with the zoom, as the pages do. Not
+  // decoration: a gap that stayed 16px while the pages grew would make the
+  // column only *nearly* proportional, and re-anchoring the vertical scroll
+  // by the zoom ratio would then be out by every gap above the reader -- a
+  // few hundred pixels twenty pages in. Mobile's PAGE_GAP scales for the
+  // same reason.
+  const gap = (PAGE_GAP * zoom) / 100;
 
   return (
     // Zoomed past the column, the pages scroll sideways inside it rather
-    // than pushing the whole page wider.
-    <div ref={columnRef} className="w-full overflow-x-auto">
+    // than pushing the whole page wider. `overscroll-x-contain` keeps a
+    // sideways flick that reaches either end inside the column, rather than
+    // letting the browser read it as a back/forward navigation out of the
+    // lesson -- a zoomed page is wide enough to reach an end often.
+    <div ref={columnRef} className="w-full overflow-x-auto overscroll-x-contain">
       {pageWidth > 0 &&
         Array.from({ length: numPages }, (_, i) => (
           <PdfPage
@@ -343,6 +401,7 @@ export function PdfLessonView({
             pageNumber={i + 1}
             width={pageWidth}
             marginWidth={marginWidth}
+            gap={gap}
             defaultAspect={firstAspect}
             tool={tool}
             penSeen={penSeen}
@@ -478,6 +537,7 @@ function PdfPage({
   pageNumber,
   width,
   marginWidth,
+  gap,
   defaultAspect,
   tool,
   penSeen,
@@ -493,6 +553,8 @@ function PdfPage({
   width: number;
   /** Each margin's width in pixels; 0 with margins off. */
   marginWidth: number;
+  /** The gap below this page, scaled by the zoom like everything else. */
+  gap: number;
   defaultAspect: number;
   tool: LessonTool;
   penSeen: boolean;
@@ -817,8 +879,8 @@ function PdfPage({
     // The page and its margins. Margins off (marginWidth 0) makes this
     // exactly the sheet, as it was before they existed.
     <div
-      style={{ width: totalWidth, height }}
-      className="relative mx-auto mb-md select-none [-webkit-touch-callout:none]"
+      style={{ width: totalWidth, height, marginBottom: gap }}
+      className="relative mx-auto select-none [-webkit-touch-callout:none]"
     >
       {marginWidth > 0 && inkTool && (
         <>

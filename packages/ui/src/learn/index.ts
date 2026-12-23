@@ -1,3 +1,5 @@
+export * from "./pdf-layout";
+
 /** How long the Learn hub's "Recently opened" list is.
  *
  * Shared rather than written twice: the hub is the same screen on both

@@ -27,10 +27,10 @@ const under = (t: { scale: number; tx: number; ty: number }, x: number, y: numbe
 
 describe("documentLayout", () => {
   test("a page and both margins are exactly the width given", () => {
-    expect(layout.marginWidth).toBe(40); // round(300 * 0.18 / 1.36)
-    expect(layout.pageWidth).toBe(220);
+    expect(layout.marginWidth).toBe(50); // round(300 * 0.25 / 1.5)
+    expect(layout.pageWidth).toBe(200);
     expect(layout.contentWidth).toBe(300);
-    expect(layout.pageHeight).toBeCloseTo(220 * A4, 5);
+    expect(layout.pageHeight).toBeCloseTo(200 * A4, 5);
   });
 
   test("the column is every page and every gap but the last", () => {

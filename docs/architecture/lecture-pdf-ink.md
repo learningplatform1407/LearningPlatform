@@ -192,9 +192,9 @@ preference, not a property of the PDF, so two people reading the same lesson
 can disagree. **On mobile every page simply has them**, with no toggle; §6.2.1
 is why, and why that reason has since expired without the toggle being built.
 
-**The page remains the coordinate system.** A margin is 18% of the page's
-width, and ink in the left one lands at an `x` between `-0.18` and `0`, in the
-right one between `1` and `1.18`. `y` stays in `[0, 1]`, because the margins
+**The page remains the coordinate system.** A margin is 25% of the page's
+width, and ink in the left one lands at an `x` between `-0.25` and `0`, in the
+right one between `1` and `1.25`. `y` stays in `[0, 1]`, because the margins
 are exactly as tall as the page. That single decision is what makes the
 feature cheap:
 
@@ -214,7 +214,16 @@ rounded to whole pixels first and the page takes the remainder, so the three
 add up to exactly the width available — rounding the page instead left it a
 fraction of a pixel too wide, which is a scrollbar. The clients derive the
 margin's size in page units from that rounded pixel width rather than from the
-nominal 18%, so a point on the page maps to the coordinate it always had.
+nominal 25%, so a point on the page maps to the coordinate it always had.
+
+**One definition, not two.** The fraction and the page/margin division live in
+`packages/ui/src/learn/pdf-layout.ts` (`MARGIN_FRACTION`, `pdfPageLayout`), which
+both readers import. They used to be a literal in each client with a comment
+saying it mirrored the other — a promise nothing enforced, and one the
+compiler cannot keep. Since the fraction is what a stored `x` is read back
+against, the two drifting apart would not misalign a layout so much as move
+every margin note on one platform relative to the page it was written beside.
+Widening the margins was a one-line change because of it.
 
 What stays on the page: highlights (word-anchored), quiz-source paint, the
 heading flash, and the press-and-hold mark gesture, which measures touches
@@ -349,6 +358,31 @@ a phone's column has at fit-width, which is where `MAX_ZOOM` comes from. Past
 that a reader would be magnifying an image again.
 [`mobile-pdf-canvas.md`](./mobile-pdf-canvas.md) §4 has what is left — pencil
 against finger, and tiling if the numbers ever call for it.
+
+#### 6.2.3 Zoom on the web, and the corner it used to walk into
+
+The web reader has no pinch: zoom is a percentage from the lesson's notch
+(`ZOOM_STEPS`, 50–300), and it _is_ a layout. Pages are laid out at
+`columnWidth × zoom`, inside a column that scrolls sideways once they outgrow
+it, so a zoom step re-lays out the column and nothing is magnified.
+
+Which is where the bug was. Laying out wider pages starts at the column's
+top-left corner, and both scroll offsets stayed where they were, so zooming in
+marched that corner into view and carried whatever was being read off the
+bottom-right — the same mistake mobile made and wrote up a paragraph earlier
+("anchoring the column's corner instead ... makes a zoom feel like it drags the
+page away from you"). It reads as zooming into the corner of the page rather
+than into the page.
+
+Both axes are now re-anchored about the centre of the viewport
+(`zoomAnchoredOffset`, shared): `scrollLeft` within the column, and the window
+for the vertical, since the pages sit in the document's own flow and it is the
+window that scrolls them. The correction is a **layout** effect — the pages are
+already their new size by then, since their width and height are inline styles
+from the same render, and writing the offsets before paint is what keeps it
+from being a visible jump. Mobile anchors the pinch's focal point instead,
+because it has one; the centre of the screen is the web's nearest equivalent to
+"what the reader is looking at".
 
 ### 6.3 With a tool in hand, drags belong to the tool — and a JS responder cannot enforce that
 
