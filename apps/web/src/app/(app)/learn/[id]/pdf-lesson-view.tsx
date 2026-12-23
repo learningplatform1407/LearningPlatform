@@ -16,7 +16,13 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { LessonPageInk, PageHighlight, Stroke, StrokePoint } from "@lp/contracts";
-import { clearHighlightRects, highlightIndex, pageColors, PEN_SIZE_SCALE } from "@lp/ui";
+import {
+  clearHighlightRects,
+  highlightIndex,
+  pageColors,
+  PEN_SIZE_SCALE,
+  zoomAnchoredOffset,
+} from "@lp/ui";
 
 import { useToast } from "@/components/toast";
 import { scrollBehavior } from "@/lib/use-media-query";
@@ -27,7 +33,6 @@ import { useI18n } from "@/lib/i18n";
 import { colorName, type LessonTool } from "./lesson-tools";
 import {
   highlightHit,
-  pageLayout,
   rectsForRange,
   strokeHit,
   strokePath,
@@ -62,6 +67,10 @@ const SIGNED_URL_TTL_SECONDS = 8 * 60 * 60;
  * release their canvas, so a 400-page book doesn't hold 400 bitmaps. */
 const RENDER_MARGIN = "1200px 0px";
 
+/** The gap below each page at 100%, matching `--spacing-md`. An inline style
+ * rather than `mb-md` because it scales with the zoom. */
+const PAGE_GAP = 16;
+
 const UNDO_LIMIT = 80;
 const TWO_FINGER_TAP_MS = 380;
 const TWO_FINGER_TAP_SLOP = 10;
@@ -95,8 +104,6 @@ interface PdfLessonViewProps {
   tool?: LessonTool;
   /** Page width as a percentage of the reading column. */
   zoom?: number;
-  /** Side margins to write notes in, either side of every page. */
-  margins?: boolean;
   onUndoChange?: (canUndo: boolean) => void;
   onOutline?: (items: PdfOutlineItem[]) => void;
   /** Passages to paint in the quiz-source orange ("See in lesson"). */
@@ -117,7 +124,6 @@ export function PdfLessonView({
   pageCount,
   tool = null,
   zoom = 100,
-  margins = false,
   onUndoChange,
   onOutline,
   sourceQuotes = null,
@@ -128,7 +134,10 @@ export function PdfLessonView({
   const queryClient = useQueryClient();
   const toast = useToast();
   const columnRef = useRef<HTMLDivElement>(null);
-  const [columnWidth, setColumnWidth] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  // The reading column's own width, and the room between the window's edge and
+  // the page -- which is what the writing margins are given, all of it.
+  const [box, setBox] = useState({ width: 0, side: 0 });
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [firstAspect, setFirstAspect] = useState(1.414);
   // Both failures record *what* failed rather than a bare boolean, so each is
@@ -204,12 +213,77 @@ export function PdfLessonView({
   useLayoutEffect(() => {
     const column = columnRef.current;
     if (!column) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setColumnWidth(entry.contentRect.width);
-    });
+    const measure = () => {
+      const rect = column.getBoundingClientRect();
+      const width = rect.width;
+      // Every pixel between the window's edge and the page. The column is
+      // centred, so the same room exists on the right, which is what lets one
+      // number size both margins and makes the canvas exactly as wide as the
+      // screen. Nothing is held back for the tool notch: the notch, the
+      // contents drawer and the rest of the chrome are all `fixed` and sit
+      // *over* the canvas rather than beside it.
+      //
+      // Floored, never rounded: rounding up claims half a pixel that is not
+      // there, and the row is then wider than the box it sits in -- which is a
+      // horizontal scrollbar on every lesson at 100%.
+      const side = Math.max(0, Math.floor(rect.left));
+      // Compared rather than set blindly: a ResizeObserver fires for its own
+      // reasons, and a fresh object every time would re-render the whole
+      // column of pages for no change.
+      setBox((current) =>
+        current.width === width && current.side === side ? current : { width, side },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(column);
+    // The column stops growing at its max width, so past that a wider window
+    // changes the room beside the column without changing the column itself
+    // -- which observing the column alone would never see.
+    observer.observe(document.documentElement);
     return () => observer.disconnect();
   }, [pdfDoc]);
+
+  // Zoom keeps the middle of the screen still.
+  //
+  // Wider pages are laid out from the column's top-left corner, so on their
+  // own the two scroll offsets leave the reader pinned there: zooming in
+  // marched the page's top-left corner into view and carried whatever was
+  // being read off the bottom-right. Both axes are re-anchored about the
+  // centre of the viewport -- `scrollLeft` inside the column, the window for
+  // the vertical, since the pages are in the document's own flow and it is
+  // the window that scrolls them.
+  //
+  // A layout effect, not an effect: the pages are already their new size by
+  // the time this runs (their width and height are inline styles from the
+  // same render), and writing the offsets before paint is what keeps the
+  // correction from being a visible jump.
+  const zoomRef = useRef(zoom);
+  useLayoutEffect(() => {
+    const previous = zoomRef.current;
+    zoomRef.current = zoom;
+    const column = columnRef.current;
+    const scroller = scrollRef.current;
+    if (!column || !scroller || previous === zoom) return;
+    const ratio = zoom / previous;
+
+    // The scroller, not the column: the column measures the page's width and
+    // never scrolls, while the scroller is the one widened to the screen.
+    scroller.scrollLeft = zoomAnchoredOffset(scroller.scrollLeft, scroller.clientWidth, ratio);
+
+    // Measured rather than remembered: everything above the column (the
+    // notch, the title) keeps its height through a zoom, but a re-render
+    // between two zooms could have changed it, and reading it is cheap.
+    const columnTop = column.getBoundingClientRect().top + window.scrollY;
+    const into = window.scrollY - columnTop;
+    // Only once the column is what's on screen. Zooming while the header is
+    // still in view should not yank the reader down into page one.
+    if (into + window.innerHeight / 2 <= 0) return;
+    window.scrollTo({
+      top: columnTop + zoomAnchoredOffset(into, window.innerHeight, ratio),
+      behavior: "instant",
+    });
+  }, [zoom]);
 
   // The PDF's own outline feeds the table of contents in PDF mode.
   useEffect(() => {
@@ -324,35 +398,91 @@ export function PdfLessonView({
   // page beyond it would mean drawing that can't be saved.
   const numPages = Math.min(pdfDoc.numPages, pageCount);
   // Ink in a margin is stored in the same page-normalised coordinates as ink
-  // on the page, just outside [0, 1] -- so a stroke beside the text keeps
-  // its place next to the words at every zoom and on every screen, and every
-  // mark already made on a page is untouched by turning margins on. Only
-  // highlights stay clamped to the sheet, because they anchor to words.
-  const { pageWidth, marginWidth } = pageLayout(Math.round((columnWidth * zoom) / 100), margins);
+  // on the page, just outside [0, 1] -- so a stroke beside the text keeps its
+  // place next to the words at every zoom, and resizing the margins moves
+  // nothing already drawn. A narrower window shows less of the margin rather
+  // than putting its ink somewhere else. Only highlights stay clamped to the
+  // sheet, because they anchor to words.
+  //
+  // The page is the reading column itself -- the size it has with no margins at
+  // all -- and the margins take the rest of the screen either side rather than
+  // being cut out of it. Margins used to shrink the page, which is the one
+  // thing a reader asking for room to write never asked for.
+  //
+  // Laid out **once at fit-width** and then scaled, which is how mobile's
+  // `pageBox` does it, rather than re-dividing at each zoom step: that keeps
+  // the column exactly proportional, so the re-anchoring above is exact, and
+  // keeps `marginFraction` identical at every zoom, so a stored `x` maps to
+  // the same place whatever the reader has zoomed to.
+  const scale = zoom / 100;
+  // Floored for the same reason as the side room: a column measured at 919.5px
+  // must not become a 920px page.
+  const fitPageWidth = Math.floor(box.width);
+  // The margins take all of it, so page + margins is the width of the screen.
+  // Uncapped, deliberately: a cap is what would leave blank gutter beside a
+  // canvas asked to fill the window. The cost is that an `x` is stored as a
+  // fraction of the *page*, so a margin this wide reaches past -1 on a big
+  // monitor, and ink written out there is clipped on a narrower screen and on
+  // mobile, whose margin stops at MARGIN_FRACTION. It is clipped, not moved --
+  // the ink layer's viewBox and the row scale together, so a stroke sits at
+  // `marginWidth + x * pageWidth` whatever the margin is -- and it comes back
+  // on a window wide enough to show it again.
+  const fitMarginWidth = box.side;
+  const pageWidth = fitPageWidth * scale;
+  const marginWidth = fitMarginWidth * scale;
+  // The gap scales with the pages for the same reason: one that stayed 16px
+  // while they grew would put the column's stride off the ratio again.
+  const gap = PAGE_GAP * scale;
 
   return (
-    // Zoomed past the column, the pages scroll sideways inside it rather
-    // than pushing the whole page wider.
-    <div ref={columnRef} className="w-full overflow-x-auto">
-      {pageWidth > 0 &&
-        Array.from({ length: numPages }, (_, i) => (
-          <PdfPage
-            key={i + 1}
-            pdfDoc={pdfDoc}
-            documentId={documentId}
-            pageNumber={i + 1}
-            width={pageWidth}
-            marginWidth={marginWidth}
-            defaultAspect={firstAspect}
-            tool={tool}
-            penSeen={penSeen}
-            onPenSeen={markPenSeen}
-            flashY={flash?.page === i + 1 ? flash : null}
-            sourceRects={sourceRects?.get(i + 1) ?? null}
-            onEdit={edit}
-            onUndo={undo}
-          />
-        ))}
+    // Two elements, because they measure and scroll different boxes. The outer
+    // one *is* the reading column: it is what the page is sized from, so it
+    // must stay exactly the column's width. The inner one is pulled out to
+    // both window edges by a negative margin, which is what makes the canvas
+    // the full width of the screen while the page inside it keeps the column's
+    // size. The pull is the margin at *fit-width*, unscaled: zooming in should
+    // fill the screen and then scroll inside it, not drag the row further left
+    // with every step.
+    <div ref={columnRef} className="w-full">
+      {/* Zoomed past the screen, the pages scroll sideways in here rather
+        than pushing the whole document wider. `overscroll-x-contain` keeps a
+        flick that reaches either end inside the column, rather than letting
+        the browser read it as a back/forward navigation out of the lesson --
+        a zoomed page is wide enough to reach an end often. */}
+      <div
+        ref={scrollRef}
+        style={{ marginLeft: -fitMarginWidth, marginRight: -fitMarginWidth }}
+        // Deliberately not transitioned to match the notch's 250ms slide. The
+        // page rows take their new width in the same render, so an animating
+        // box around already-resized content is briefly narrower than what it
+        // holds while the drawer *closes* -- which is a horizontal scrollbar
+        // appearing and vanishing for a quarter of a second on any platform
+        // that draws them in the layout. The page itself never moves either
+        // way (the row is centred, so its left edge stays at the column's),
+        // so what snaps is an all-but-empty strip beside it.
+        className="overflow-x-auto overscroll-x-contain"
+      >
+        {pageWidth > 0 &&
+          Array.from({ length: numPages }, (_, i) => (
+            <PdfPage
+              key={i + 1}
+              pdfDoc={pdfDoc}
+              documentId={documentId}
+              pageNumber={i + 1}
+              width={pageWidth}
+              marginWidth={marginWidth}
+              gap={gap}
+              defaultAspect={firstAspect}
+              tool={tool}
+              penSeen={penSeen}
+              onPenSeen={markPenSeen}
+              flashY={flash?.page === i + 1 ? flash : null}
+              sourceRects={sourceRects?.get(i + 1) ?? null}
+              onEdit={edit}
+              onUndo={undo}
+            />
+          ))}
+      </div>
     </div>
   );
 }
@@ -478,6 +608,7 @@ function PdfPage({
   pageNumber,
   width,
   marginWidth,
+  gap,
   defaultAspect,
   tool,
   penSeen,
@@ -491,8 +622,11 @@ function PdfPage({
   documentId: string;
   pageNumber: number;
   width: number;
-  /** Each margin's width in pixels; 0 with margins off. */
+  /** Each margin's width in pixels; 0 when the window is too narrow to
+   * leave any room beside the page. */
   marginWidth: number;
+  /** The gap below this page, scaled by the zoom like everything else. */
+  gap: number;
   defaultAspect: number;
   tool: LessonTool;
   penSeen: boolean;
@@ -817,8 +951,8 @@ function PdfPage({
     // The page and its margins. Margins off (marginWidth 0) makes this
     // exactly the sheet, as it was before they existed.
     <div
-      style={{ width: totalWidth, height }}
-      className="relative mx-auto mb-md select-none [-webkit-touch-callout:none]"
+      style={{ width: totalWidth, height, marginBottom: gap }}
+      className="relative mx-auto select-none [-webkit-touch-callout:none]"
     >
       {marginWidth > 0 && inkTool && (
         <>
@@ -903,12 +1037,13 @@ function PdfPage({
           stroke keeps page coordinates wherever it was drawn and every
           stroke made before margins existed lands exactly where it did.
 
-          Clipped to that box (SVG's default), which is what hides margin ink
-          again when the margins are turned off: the strokes are still
-          stored, and still saved by every later edit, but the viewBox is
-          then only the page and they fall outside it. This used to be
-          `overflow-visible`, which let them paint into the gutter beside the
-          page instead of disappearing with the margins they were drawn in. */}
+          Clipped to that box (SVG's default), which is what keeps margin ink
+          inside the margin it was drawn in: the margins are as wide as the
+          screen, so a stroke written out near their edge on a big monitor is
+          simply not shown on a smaller one. It is still stored, still saved by
+          every later edit, and shown again on a window wide enough for it.
+          `overflow-visible` instead let such strokes paint outside the canvas
+          entirely, beside a margin that had no room for them. */}
         <svg
           viewBox={`${-1000 * marginFraction} 0 ${1000 * (1 + 2 * marginFraction)} ${1000 * aspect}`}
           preserveAspectRatio="none"

@@ -1,4 +1,5 @@
 import { PAGE_IMAGE_WIDTHS, type PageImageWidth } from "@lp/api-client";
+import { pdfPageLayout } from "@lp/ui";
 
 /**
  * Geometry for the lecture PDF's pages: how big a page is at a given zoom,
@@ -17,12 +18,16 @@ import { PAGE_IMAGE_WIDTHS, type PageImageWidth } from "@lp/api-client";
  */
 
 /**
- * How much of a page's width each writing margin takes. Mirrors the web's
- * MARGIN_FRACTION, and so does the storage: ink in a margin keeps
- * page-normalised coordinates, just outside [0, 1], so a note written beside
- * the text on one platform lands in the same place on the other.
+ * How much of a page's width each writing margin takes.
+ *
+ * Re-exported from `@lp/ui` rather than declared here: this used to be its own
+ * literal with a comment saying it mirrored the web's, which is a promise the
+ * compiler cannot keep. Both readers now read the one definition, so the two
+ * cannot drift and leave a note written on the phone sitting somewhere else in
+ * the browser. Still exported from this module because that is where the
+ * reader's geometry is assembled, and every caller already looks for it here.
  */
-export const MARGIN_FRACTION = 0.18;
+export { MARGIN_FRACTION } from "@lp/ui";
 
 /**
  * The gap below each page, at fit-width. It scales with zoom like everything
@@ -75,16 +80,15 @@ export interface PageBox {
 /**
  * The page's size at this zoom, from the column's width.
  *
- * The margins are rounded to whole points **first** and the page takes the
- * remainder, so page + margins is exactly the column at 1x -- rounding the
- * page instead left it a fraction of a point too wide, which is a scrollbar
- * on every lesson. The same rule as the web reader's `pageLayout`.
+ * The division between page and margins is `pdfPageLayout`'s, shared with the
+ * web reader, so a page is the same shape in both. Zoom is applied after it,
+ * to every part at once: the rounding that makes page + margins exactly the
+ * column has to happen at fit-width, or each zoom step would round again and
+ * the three would stop adding up.
  */
 export function pageBox(columnWidth: number, aspect: number, zoom: number): PageBox {
   const safeZoom = clampZoom(zoom);
-  const across = Math.max(0, columnWidth);
-  const marginWidth = Math.round((across * MARGIN_FRACTION) / (1 + 2 * MARGIN_FRACTION));
-  const width = Math.max(0, across - 2 * marginWidth);
+  const { pageWidth: width, marginWidth } = pdfPageLayout(Math.max(0, columnWidth));
   const height = width * aspect;
   return {
     width: width * safeZoom,

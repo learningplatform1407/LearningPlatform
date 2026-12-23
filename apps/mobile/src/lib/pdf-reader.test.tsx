@@ -222,7 +222,7 @@ test("stored ink is drawn as a stroked path, in the page's own coordinates", asy
 
   await waitFor(() => expect(screen.getAllByTestId("skia-path")).toHaveLength(1));
   const path = screen.getAllByTestId("skia-path")[0]!;
-  expect(path.props.path).toBe(`M40,0 L260,${layout.pageHeight}`);
+  expect(path.props.path).toBe(`M50,0 L250,${layout.pageHeight}`);
   expect(path.props.color).toBe("#1D1F23");
   expect(path.props.style).toBe("stroke");
 });

@@ -39,8 +39,8 @@ describe("pageBox", () => {
   test("at fit-width the page and both margins are exactly the column", () => {
     const box = pageBox(300, A4, 1);
 
-    expect(box.marginWidth).toBe(40); // round(300 * 0.18 / 1.36)
-    expect(box.width).toBe(220);
+    expect(box.marginWidth).toBe(50); // round(300 * 0.25 / 1.5)
+    expect(box.width).toBe(200);
     expect(box.rowWidth).toBe(300);
   });
 
@@ -103,9 +103,9 @@ describe("pageBox", () => {
   });
 
   test("the aspect ratio decides the height, at any zoom", () => {
-    expect(pageBox(300, 2, 1).height).toBe(440);
-    expect(pageBox(300, 0.5, 1).height).toBe(110);
-    expect(pageBox(300, 2, 3).height).toBe(1320);
+    expect(pageBox(300, 2, 1).height).toBe(400);
+    expect(pageBox(300, 0.5, 1).height).toBe(100);
+    expect(pageBox(300, 2, 3).height).toBe(1200);
   });
 });
 

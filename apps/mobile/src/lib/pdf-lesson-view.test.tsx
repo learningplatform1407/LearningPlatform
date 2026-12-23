@@ -184,9 +184,9 @@ describe("drawing the pages", () => {
     await layOutColumn(300);
 
     expect(imageUrl("pdf-page-image-fit-1")).toBe(
-      "http://api.test/v1/documents/d1/pages/1/image?width=960",
+      "http://api.test/v1/documents/d1/pages/1/image?width=640",
     );
-    expect(imageUrl("pdf-page-image-fit-2")).toContain("/pages/2/image?width=960");
+    expect(imageUrl("pdf-page-image-fit-2")).toContain("/pages/2/image?width=640");
   });
 
   test("nothing is fetched before the token to fetch it with has arrived", async () => {
@@ -217,8 +217,8 @@ describe("drawing the pages", () => {
     const height = (page: number) =>
       Object.assign({}, ...[screen.getByTestId(`pdf-page-${page}`).props.style].flat(5)).height;
 
-    // A4 until a page says otherwise: 220 * 1.414.
-    expect(height(1)).toBeCloseTo(311.08, 1);
+    // A4 until a page says otherwise: 200 * 1.414.
+    expect(height(1)).toBeCloseTo(282.8, 1);
 
     // A landscape page, as the image view reports it on load.
     act(() =>
@@ -227,7 +227,7 @@ describe("drawing the pages", () => {
       }),
     );
 
-    expect(height(1)).toBe(110); // 220 * 0.5
+    expect(height(1)).toBe(100); // 200 * 0.5
   });
 
   test("pages nobody is near are stand-in space, not four hundred cards", async () => {
@@ -238,10 +238,10 @@ describe("drawing the pages", () => {
     await layOutColumn(300);
 
     // Reading page 1, so there is nothing above and 17 pages below: at a
-    // 220pt page on a 300pt column, a stride is 311.08 + 18.
+    // 200pt page on a 300pt column, a stride is 282.8 + 18.
     expect(screen.queryAllByTestId("pdf-pages-before")).toHaveLength(0);
     expect(screen.queryByTestId("pdf-page-row-12")).toBeNull();
-    expect(spacerHeight("pdf-pages-after")).toBeCloseTo(17 * (220 * 1.414 + 18), 1);
+    expect(spacerHeight("pdf-pages-after")).toBeCloseTo(17 * (200 * 1.414 + 18), 1);
     // And none of those pieces is one enormous view.
     for (const piece of screen.getAllByTestId("pdf-pages-after")) {
       expect(flatten(piece.props.style).height).toBeLessThanOrEqual(SPACER_CHUNK);
@@ -251,9 +251,9 @@ describe("drawing the pages", () => {
   test("the stand-in space keeps every page where the arithmetic says it is", async () => {
     // The column's height has to be the same as if every page were mounted,
     // or the scroll offset would stop meaning the page it means.
-    renderView(null, { pageCount: 20, viewportTop: 9 * (220 * 1.414 + 18) });
+    renderView(null, { pageCount: 20, viewportTop: 9 * (200 * 1.414 + 18) });
     await layOutColumn(300);
-    const stride = 220 * 1.414 + 18;
+    const stride = 200 * 1.414 + 18;
 
     // Reading page 10 (index 9), so pages 8-12 are mounted: seven stand in
     // above, eight below, and each mounted row carries its own gap -- so the
@@ -302,7 +302,7 @@ describe("drawing the pages", () => {
       }),
     );
 
-    expect(height(1)).toBe(110); // 220 * 0.5, from page 2's size
+    expect(height(1)).toBe(100); // 200 * 0.5, from page 2's size
 
     // And the first size to arrive wins: a later page of a different shape
     // must not re-lay out the column under the reader.
@@ -312,7 +312,7 @@ describe("drawing the pages", () => {
       }),
     );
 
-    expect(height(1)).toBe(110);
+    expect(height(1)).toBe(100);
   });
 
   test("one page failing to load does not take the lesson down with it", async () => {
@@ -336,10 +336,10 @@ test("with a marker up, press and hold, then drag, saves a highlight letter by l
   // Letters exist once the page's words have arrived.
   await act(() => mockGetPageWords.mock.results[0]!.value);
   const layer = screen.getByTestId("pdf-mark-layer-1");
-  // In a 300pt column the page is 220pt wide -- it makes room for a margin
-  // either side (MARGIN_FRACTION) -- and 220 * 1.414 tall. The mark layer
+  // In a 300pt column the page is 200pt wide -- it makes room for a margin
+  // either side (MARGIN_FRACTION) -- and 200 * 1.414 tall. The mark layer
   // sits on the page, so a touch is measured against the page, not the row.
-  const width = 300 - 2 * 40;
+  const width = 300 - 2 * 50;
   const height = width * 1.414;
   const from = { x: 0.2 * width, y: 0.12 * height }; // the "e" of "Hello"
   const to = { x: 0.12 * width, y: 0.22 * height }; // the "N" of "Next"
@@ -398,13 +398,13 @@ describe("writing margins", () => {
     renderView(null);
     await layOutColumn(300);
 
-    // 18% of the page each side, rounded to whole points, with the page
-    // taking the rest -- so the three add up to the column exactly and no
-    // page overflows it.
+    // A quarter of the page each side, rounded to whole points, with the
+    // page taking the rest -- so the three add up to the column exactly and
+    // no page overflows it.
     const { page, row } = widths();
     expect(row).toBe(300);
-    expect(page).toBe(220); // 300 - 2 * round(300 * 0.18 / 1.36)
-    expect(page + 2 * 40).toBe(300);
+    expect(page).toBe(200); // 300 - 2 * round(300 * 0.25 / 1.5)
+    expect(page + 2 * 50).toBe(300);
   });
 
   test("picking up the pen tints the margins without resizing anything", async () => {
@@ -527,10 +527,10 @@ describe("pinch to zoom", () => {
 
     pinch(2);
 
-    expect(imageUrl("pdf-page-image-sharp-1")).toContain("width=1600");
+    expect(imageUrl("pdf-page-image-sharp-1")).toContain("width=1280");
     // The fit-width image stays up until the sharper one has loaded, so the
     // page sharpens instead of blinking.
-    expect(imageUrl("pdf-page-image-fit-1")).toContain("width=960");
+    expect(imageUrl("pdf-page-image-fit-1")).toContain("width=640");
     act(() =>
       fireEvent(screen.getByTestId("pdf-page-image-sharp-1"), "load", {
         source: { width: 1600, height: 2262 },

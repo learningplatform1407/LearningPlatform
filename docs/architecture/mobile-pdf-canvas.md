@@ -369,11 +369,13 @@ untouched. No migration, and ink written on web keeps landing in the right
 place on mobile. That is the dividend of having got the coordinate space
 right the first time.
 
-Margins are still unconditional on mobile (ink doc §6.2.1), but the reason
-has evaporated: with no `<Pdf>` there is no `recycle()` to race, and a page
-changing size is now ordinary — zoom does it on every pinch. Restoring the
-toggle is a UI change with nothing standing in its way, and it is the one
-piece of phase 3 that was not done.
+Margins are unconditional on mobile (ink doc §6.2.1), and the reason has
+evaporated: with no `<Pdf>` there is no `recycle()` to race, and a page
+changing size is now ordinary — zoom does it on every pinch. The toggle is no
+longer the thing to restore, though: web has since dropped its own, because its
+margins moved into the gutter beside the column and stopped costing the page
+any width at all (ink doc §6.2). What is left for mobile is the cost of having
+no gutter to move them into.
 
 ### 3.6 What a page costs
 
@@ -428,7 +430,7 @@ Each leaves the app working and is reviewable alone.
 | **0**  | Stop the crashing on what existed: window pages by **index** (current ± N) rather than by pixel span, so a zoom or a margins change cannot re-window several pages at once.                         | **Done, and not enough** — the pdfium race survived it (§1), which forced 1–3.                                           |
 | **1**  | The page-image endpoint and its cache, with tests. Measure bytes per page per width.                                                                                                                | **Done** (§3.1), with the measurements.                                                                                  |
 | **2**  | A page is an image plus the highlight and ink layers, in one box, inside today's `ScrollView`. Parity: a mark made before the change sits where it sat.                                             | **Done**, then **superseded** by phase 3b: the layout model shipped, and its two measured limits are what §3.2 is about. |
-| **3**  | One gesture surface: focal-point pinch, pan, page-index windowing. `react-native-pdf` and `pdf-lesson-view.web.tsx` deleted.                                                                        | **Done** (§3.3), except the margins toggle (§3.5).                                                                       |
+| **3**  | One gesture surface: focal-point pinch, pan, page-index windowing. `react-native-pdf` and `pdf-lesson-view.web.tsx` deleted.                                                                        | **Done** (§3.3). The margins toggle it left out is moot: web dropped its own (§3.5).                                     |
 | **3b** | One Skia canvas, one transform on the UI thread. Pen, eraser and word marking on it; the accessibility nodes beside it. The scrolling reader kept behind `CANVAS_READER` until it has been read on. | **Done** (§3.2), and it is the default.                                                                                  |
 | **4**  | Stylus draws, finger pans. Retire "put the tool down to scroll" on mobile.                                                                                                                          | Not built. Nothing blocks it now; it needs an iPad and a pencil to call it done.                                         |
 | **5**  | Tiling, **only if measured as needed**: whole-page images at 3× may be perfectly affordable, and tiles are a lot of machinery to add on a guess.                                                    | Not built, and §3.1's numbers say it is not needed yet.                                                                  |

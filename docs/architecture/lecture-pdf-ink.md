@@ -41,7 +41,7 @@ replaces them.
 | Ink stored as a whole `Stroke[]` per page, replaced by PUT             | Matches `NotebookEntry.strokes`, already proven. Per-stroke rows would buy concurrent editing that one user on one page does not need — but see §6.5: full replace means the client must send a page's saves in order. |
 | Word highlights stored beside the ink, as rectangles                   | §6.1. Same row, same lifecycle (per user, per page, wiped on replace); rectangles in page units so any client can draw them without a text layer.                                                                      |
 | Stroke points normalized to `[0, 1]`                                   | Zoom-independent: the same array renders correctly at any scale and on any screen, which is also what lets web and mobile share one storage format.                                                                    |
-| Ink in a writing margin stored _outside_ `[0, 1]`                      | §6.2. The page stays the coordinate system; a margin is a wider window onto it, so turning margins on changes nothing already drawn.                                                                                   |
+| Ink in a writing margin stored _outside_ `[0, 1]`                      | §6.2. The page stays the coordinate system; a margin is a wider window onto it, so resizing the margins changes nothing already drawn.                                                                                 |
 | `page_count` is the only page metadata stored                          | §5.                                                                                                                                                                                                                    |
 | Page rendering: pdf.js on web, a backend-rendered image on mobile      | §6. Mobile had no renderer that could be zoomed with an overlay on it, so the API rasterizes a page on request (mobile-pdf-canvas.md §3.1). Web renders client-side, where pdf.js already works.                       |
 | Ink is per `(pdf, page, user)`, never shared                           | Annotations are personal. There is no "class notes" mode and no sharing surface.                                                                                                                                       |
@@ -186,75 +186,49 @@ cascade takes both.
 
 ### 6.2 Writing margins
 
-Every page can have a strip either side to write notes in. **On web it is a
-toggle** in the lesson's tool notch (`M`), off by default — a reader's
-preference, not a property of the PDF, so two people reading the same lesson
-can disagree. **On mobile every page simply has them**, with no toggle; §6.2.1
-is why, and why that reason has since expired without the toggle being built.
+Every page has a strip either side to write notes in, on both platforms, with
+no way to turn them off. Web used to have a toggle in the tool notch (`M`), off
+by default, on the reasoning that it was a reader's preference rather than a
+property of the PDF. It went because the thing it protected readers from —
+margins costing the page a quarter of its width — is no longer true on web:
+**the margins now take the whole screen beside the reading column, and the page
+keeps the size it has without them.** A toggle that costs nothing to leave on
+is a button that only ever asks a question. §6.2.1 is why mobile never had one.
 
-**The page remains the coordinate system.** A margin is 18% of the page's
-width, and ink in the left one lands at an `x` between `-0.18` and `0`, in the
-right one between `1` and `1.18`. `y` stays in `[0, 1]`, because the margins
-are exactly as tall as the page. That single decision is what makes the
-feature cheap:
+**On web the canvas is the width of the screen.** The page keeps the reading
+column's size, and the margins take every pixel between it and the window's
+edges — 52px each at 1024px, 180px at 1280px, 500px at 1920px, 820px at 2560px.
+The reading column is centred, so the room beside it is the same on both sides,
+which is what lets one measurement size both margins and land the canvas exactly
+on the window: page + both margins is the content width at every window size
+from 320px up, so filling the screen costs no horizontal scrollbar at 100%.
 
-- Every stroke drawn before margins existed renders exactly where it did.
-  Nothing migrates, and no stored array is rewritten on load.
-- A note written beside the text on the phone appears in the same place on the
-  web, since both platforms use the same fraction and the same units.
-- The eraser, the undo stack and the save payload need no changes at all — a
-  margin stroke is a stroke.
-- The backend needed no change either: `StrokePoint.x` was never bounded (only
-  **highlights** are clamped to `[0, 1]`, in `app/ink/schemas.py`, and they
-  stay that way because they anchor to words on the page).
+**Nothing is held back for the chrome.** The tool notch, the contents drawer,
+the side panel and the rest are all `fixed`, at z-indices from 52 to 75, while
+the pages take no stacking level at all — so the menus open _over_ the canvas
+instead of beside it. Two earlier versions tried to reserve room for them: first
+against the notch's resting position, then against wherever the notch currently
+was, which shrank both margins to nothing on a 1440px screen whenever the
+contents drawer opened. Both were trying to keep the canvas out of the chrome's
+way, which is the wrong way round — the chrome floats, the canvas does not.
 
-The page shrinks to make room rather than the column growing, so turning
-margins on at 100% zoom never introduces a sideways scroll. The margins are
-rounded to whole pixels first and the page takes the remainder, so the three
-add up to exactly the width available — rounding the page instead left it a
-fraction of a pixel too wide, which is a scrollbar. The clients derive the
-margin's size in page units from that rounded pixel width rather than from the
-nominal 18%, so a point on the page maps to the coordinate it always had.
+**It is uncapped, and that has a cost.** An `x` is stored as a fraction of the
+**page**, so a margin wider than the page reaches past `-1`: at 3440px each
+margin is 1260px against a 920px page, an `x` of `-1.37`. Ink written out there
+is not shown on a narrower window, nor on mobile, whose margin stops at
+`MARGIN_FRACTION`. It is **clipped, not moved** — the ink layer's viewBox and the
+row it draws into scale together, so a stroke sits at `marginWidth + x ·
+pageWidth` whatever the margin is, and it reappears on a window wide enough to
+show it. A cap is what would leave blank gutter beside a canvas asked to fill
+the window, so there isn't one; `MARGIN_FRACTION` now bounds mobile alone.
 
-What stays on the page: highlights (word-anchored), quiz-source paint, the
-heading flash, and the press-and-hold mark gesture, which measures touches
-against the page's own width. What spans the margins: the ink layer and the
-pointer surface that draws into it.
+The page never moves through any of this. The row is centred in a box that is
+the column plus both margins, so the page's left edge stays on the column's
+whatever the margins do.
 
-The ink layer spans the margins but still sits **inside** `.book-page`, the
-element carrying dark mode's `invert(.9) hue-rotate(180deg)` (design.md §13),
-so page and ink invert as one unit as they always did. Widening that layer
-without moving the filter with it left ink its drawn colour over a page that
-had flipped — graphite on a now-dark page. The margin tints are deliberately
-left outside the filter: they are theme colours that already follow the
-theme, and inverting them a second time would undo that. Mobile is unaffected
-either way, since React Native has no equivalent filter and never inverted
-pages. Margin strips are tinted only while the
-pen or the eraser is in hand — a faint panel beside every page of a 400-page
-book is noise, but at the moment the pen comes out it is the only thing that
-says "you can write here".
-
-**Turning margins off (web) hides their ink, it never deletes it.** Both ink
-layers clip to the page and its margins, so with the margins gone that box is
-only the page and a stroke beside it falls outside. The same clip is what
-keeps ink drawn past mobile's margins — nothing does today, since both
-platforms use the same fraction — out of the gutter beside the page. The strokes stay in
-`lesson_page_ink.strokes` and every later edit still saves them, because both
-clients build a save from the full stored array rather than from what is on
-screen; turning margins back on brings them back exactly where they were. The
-web layer had to stop being `overflow-visible` for this — it was letting
-margin ink paint into the gutter beside the page instead of disappearing with
-the margins it was drawn in. Nor can new margin ink be made while they are
-off: the pointer's x is clamped to the margins that exist, which is none.
-
-One thing the margins did **not** cause, found while testing them: with the
-pen in hand the mobile tool notch holds fourteen buttons, which at 34pt
-apiece ran from 30% down the screen to past the bottom of it -- and the
-bottom tab bar sits over that, so the last of them (the rule and `Aa`) could
-be neither seen nor tapped. It is now capped at 58% of the screen and
-scrolls, which with the 30% offset always leaves room below for the tab bar
-and the safe area. Latent since the notch gained the pen's nib sizes; the
-margins only made it somewhere people linger.
+Mobile still divides its column, because it has no screen to spare and no
+floating chrome to hide under; a phone page permanently wider than the screen
+would mean panning sideways just to read.
 
 #### 6.2.1 Why mobile has no toggle
 
@@ -278,16 +252,17 @@ java.lang.RuntimeException: Get page pdf document null
 That race was the library's and was never ours to fix. What was ours was not
 to put a button on it.
 
-**That reason has expired.** There is no `<Pdf>` and no pdfium document to
-recycle: a page is an image in a box, and a page changing size is now the
-ordinary case — zoom does it on every pinch. Bringing the toggle back is a UI
-change with nothing standing in its way, and it has simply not been done
-(mobile-pdf-canvas.md §3.5). Until it is, the cost stands: a page about 73% of
-the column's width whether or not anyone writes beside it.
+**That reason has expired**, and the toggle is now gone from web too, so there
+is nothing left to bring back. There is no `<Pdf>` and no pdfium document to
+recycle: a page is an image in a box, and a page changing size is the ordinary
+case — zoom does it on every pinch. What remains is the cost mobile still pays:
+a page about two thirds of the column's width whether or not anyone writes
+beside it, because a phone has no gutter to hang a margin in.
 
 Giving mobile a narrower margin to claw some of that back is still **not** a
 free change — the fraction is what the stored `x` range means, so the two
-platforms would stop agreeing on where a margin note sits.
+platforms would stop agreeing on where a margin note sits. Web's window-sized
+margin is capped at the same fraction for exactly this reason (§6.2).
 
 #### 6.2.2 Pinch to zoom
 
@@ -349,6 +324,31 @@ a phone's column has at fit-width, which is where `MAX_ZOOM` comes from. Past
 that a reader would be magnifying an image again.
 [`mobile-pdf-canvas.md`](./mobile-pdf-canvas.md) §4 has what is left — pencil
 against finger, and tiling if the numbers ever call for it.
+
+#### 6.2.3 Zoom on the web, and the corner it used to walk into
+
+The web reader has no pinch: zoom is a percentage from the lesson's notch
+(`ZOOM_STEPS`, 50–300), and it _is_ a layout. Pages are laid out at
+`columnWidth × zoom`, inside a column that scrolls sideways once they outgrow
+it, so a zoom step re-lays out the column and nothing is magnified.
+
+Which is where the bug was. Laying out wider pages starts at the column's
+top-left corner, and both scroll offsets stayed where they were, so zooming in
+marched that corner into view and carried whatever was being read off the
+bottom-right — the same mistake mobile made and wrote up a paragraph earlier
+("anchoring the column's corner instead ... makes a zoom feel like it drags the
+page away from you"). It reads as zooming into the corner of the page rather
+than into the page.
+
+Both axes are now re-anchored about the centre of the viewport
+(`zoomAnchoredOffset`, shared): `scrollLeft` within the column, and the window
+for the vertical, since the pages sit in the document's own flow and it is the
+window that scrolls them. The correction is a **layout** effect — the pages are
+already their new size by then, since their width and height are inline styles
+from the same render, and writing the offsets before paint is what keeps it
+from being a visible jump. Mobile anchors the pinch's focal point instead,
+because it has one; the centre of the screen is the web's nearest equivalent to
+"what the reader is looking at".
 
 ### 6.3 With a tool in hand, drags belong to the tool — and a JS responder cannot enforce that
 
