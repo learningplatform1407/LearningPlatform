@@ -4,15 +4,7 @@ import type { ReactNode } from "react";
 
 import { HIGHLIGHT_COLOR_NAMES, PEN_SIZES, PEN_SIZE_SCALE, pageColors, type PenSize } from "@lp/ui";
 
-import {
-  BulbIcon,
-  ClozeIcon,
-  EraserIcon,
-  MarginsIcon,
-  NoteIcon,
-  PenIcon,
-  UndoIcon,
-} from "@/components/icons";
+import { BulbIcon, ClozeIcon, EraserIcon, NoteIcon, PenIcon, UndoIcon } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { useI18n } from "@/lib/i18n";
 
@@ -47,8 +39,6 @@ export function ToolNotch({
   textScale,
   onTextScale,
   isAdmin,
-  margins,
-  onMargins,
 }: {
   tool: LessonTool;
   viewMode: LessonViewMode;
@@ -67,9 +57,6 @@ export function ToolNotch({
   onTextScale: () => void;
   /** Admins get one extra tool: marking which words Review hides. */
   isAdmin: boolean;
-  /** PDF side margins to write notes in, and the toggle for them. */
-  margins: boolean;
-  onMargins: () => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -246,10 +233,8 @@ export function ToolNotch({
             Text size: only the Lesson and Review tabs render prose that
             reads the scale. This used to claim it "works on every tab"; it
             never did -- nothing on Quizzes or Flashcards consumes
-            textScale. design.md §6 scopes it to those two.
-
-            Margins: there are no pages to put them beside in Text mode. */}
-        {(textScaleAvailable || viewMode === "pdf") && (
+            textScale. design.md §6 scopes it to those two. */}
+        {textScaleAvailable && (
           <span aria-hidden="true" className="my-[3px] h-px w-[22px] bg-border" />
         )}
         {textScaleAvailable && (
@@ -259,17 +244,6 @@ export function ToolNotch({
             onClick={onTextScale}
           >
             <span className="text-[13px] leading-none font-extrabold">Aa</span>
-          </ToolButton>
-        )}
-        {viewMode === "pdf" && (
-          <ToolButton
-            label={t("lesson.tools.margins")}
-            title={t("lesson.tools.marginsTitle")}
-            pressed={margins}
-            dimmed={!onLessonTab}
-            onClick={guard(true, "", onMargins)}
-          >
-            <MarginsIcon />
           </ToolButton>
         )}
       </div>

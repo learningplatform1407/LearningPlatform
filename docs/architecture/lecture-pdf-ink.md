@@ -41,7 +41,7 @@ replaces them.
 | Ink stored as a whole `Stroke[]` per page, replaced by PUT             | Matches `NotebookEntry.strokes`, already proven. Per-stroke rows would buy concurrent editing that one user on one page does not need — but see §6.5: full replace means the client must send a page's saves in order. |
 | Word highlights stored beside the ink, as rectangles                   | §6.1. Same row, same lifecycle (per user, per page, wiped on replace); rectangles in page units so any client can draw them without a text layer.                                                                      |
 | Stroke points normalized to `[0, 1]`                                   | Zoom-independent: the same array renders correctly at any scale and on any screen, which is also what lets web and mobile share one storage format.                                                                    |
-| Ink in a writing margin stored _outside_ `[0, 1]`                      | §6.2. The page stays the coordinate system; a margin is a wider window onto it, so turning margins on changes nothing already drawn.                                                                                   |
+| Ink in a writing margin stored _outside_ `[0, 1]`                      | §6.2. The page stays the coordinate system; a margin is a wider window onto it, so resizing the margins changes nothing already drawn.                                                                                 |
 | `page_count` is the only page metadata stored                          | §5.                                                                                                                                                                                                                    |
 | Page rendering: pdf.js on web, a backend-rendered image on mobile      | §6. Mobile had no renderer that could be zoomed with an overlay on it, so the API rasterizes a page on request (mobile-pdf-canvas.md §3.1). Web renders client-side, where pdf.js already works.                       |
 | Ink is per `(pdf, page, user)`, never shared                           | Annotations are personal. There is no "class notes" mode and no sharing surface.                                                                                                                                       |
@@ -186,11 +186,33 @@ cascade takes both.
 
 ### 6.2 Writing margins
 
-Every page can have a strip either side to write notes in. **On web it is a
-toggle** in the lesson's tool notch (`M`), off by default — a reader's
-preference, not a property of the PDF, so two people reading the same lesson
-can disagree. **On mobile every page simply has them**, with no toggle; §6.2.1
-is why, and why that reason has since expired without the toggle being built.
+Every page has a strip either side to write notes in, on both platforms, with
+no way to turn them off. Web used to have a toggle in the tool notch (`M`), off
+by default, on the reasoning that it was a reader's preference rather than a
+property of the PDF. It went because the thing it protected readers from —
+margins costing the page a quarter of its width — is no longer true on web:
+**the margins now hang in the gutter beside the reading column, and the page
+keeps the size it has without them.** A toggle that costs nothing to leave on
+is a button that only ever asks a question. §6.2.1 is why mobile never had one.
+
+**Web sizes its margins from the window, not from the page.** The tool notch is
+a fixed 42px strip down the left edge, and the left margin begins 10px clear of
+it; the right margin mirrors it, which works because the reading column is
+centred, so the room beside it is the same on both sides. The margin therefore
+grows with the window — nothing at 1024px, 128px at 1280px, 208px at 1440px —
+and stops at `MARGIN_FRACTION` of the page, which it reaches around 1484px.
+
+The cap is not tidiness. An `x` is stored as a fraction of the **page**, so an
+uncapped margin would be 49% of the page at 1920px and 83% at 2560px, and a
+note written out at `-0.8` would fall outside the margin on every narrower
+screen and far off the page on mobile, which stops at `MARGIN_FRACTION`. Both
+platforms capping at the same fraction is what keeps "the same place on either
+platform" true. Past that width the surplus stays empty gutter.
+
+Mobile still divides its column, because it has no gutter to put a margin in
+and no tool notch to measure against; a phone page permanently wider than the
+screen would mean panning sideways just to read. So the two platforms share the
+_ceiling_ on the fraction rather than the fraction itself.
 
 **The page remains the coordinate system.** A margin is 25% of the page's
 width, and ink in the left one lands at an `x` between `-0.25` and `0`, in the
@@ -297,16 +319,17 @@ java.lang.RuntimeException: Get page pdf document null
 That race was the library's and was never ours to fix. What was ours was not
 to put a button on it.
 
-**That reason has expired.** There is no `<Pdf>` and no pdfium document to
-recycle: a page is an image in a box, and a page changing size is now the
-ordinary case — zoom does it on every pinch. Bringing the toggle back is a UI
-change with nothing standing in its way, and it has simply not been done
-(mobile-pdf-canvas.md §3.5). Until it is, the cost stands: a page about 73% of
-the column's width whether or not anyone writes beside it.
+**That reason has expired**, and the toggle is now gone from web too, so there
+is nothing left to bring back. There is no `<Pdf>` and no pdfium document to
+recycle: a page is an image in a box, and a page changing size is the ordinary
+case — zoom does it on every pinch. What remains is the cost mobile still pays:
+a page about two thirds of the column's width whether or not anyone writes
+beside it, because a phone has no gutter to hang a margin in.
 
 Giving mobile a narrower margin to claw some of that back is still **not** a
 free change — the fraction is what the stored `x` range means, so the two
-platforms would stop agreeing on where a margin note sits.
+platforms would stop agreeing on where a margin note sits. Web's window-sized
+margin is capped at the same fraction for exactly this reason (§6.2).
 
 #### 6.2.2 Pinch to zoom
 

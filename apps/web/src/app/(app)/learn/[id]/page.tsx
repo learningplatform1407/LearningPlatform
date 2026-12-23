@@ -52,7 +52,6 @@ import { useLessonKeys } from "./use-lesson-keys";
 import { useTabSwipe } from "./use-tab-swipe";
 
 const TEXT_SCALE_KEY = "lp-text-scale";
-const MARGINS_KEY = "lp-pdf-margins";
 const ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 250, 300] as const;
 
 function readTextScale(): TextScale {
@@ -61,16 +60,6 @@ function readTextScale(): TextScale {
     return (TEXT_SCALES as readonly number[]).includes(stored) ? (stored as TextScale) : 100;
   } catch {
     return 100;
-  }
-}
-
-/** Writing margins are off until asked for, and then stay on across
- * lessons: a reader who writes in them wants them on every book. */
-function readMargins(): boolean {
-  try {
-    return window.localStorage.getItem(MARGINS_KEY) === "1";
-  } catch {
-    return false;
   }
 }
 
@@ -121,9 +110,6 @@ export default function LecturePage() {
   const [pdfCanUndo, setPdfCanUndo] = useState(false);
   const [pdfOutline, setPdfOutline] = useState<PdfOutlineItem[]>([]);
   const [zoom, setZoom] = useState(100);
-  const [margins, setMargins] = useState(() =>
-    typeof window === "undefined" ? false : readMargins(),
-  );
   const handleOutline = useCallback((items: PdfOutlineItem[]) => setPdfOutline(items), []);
 
   const { data, isPending, isError, error } = useQuery({
@@ -474,16 +460,6 @@ export default function LecturePage() {
     setTool((current) => (current && !toolAvailable(current.kind, next) ? null : current));
   }
 
-  function toggleMargins() {
-    const next = !margins;
-    setMargins(next);
-    try {
-      window.localStorage.setItem(MARGINS_KEY, next ? "1" : "0");
-    } catch {
-      // Storage blocked: the choice just won't survive a reload.
-    }
-  }
-
   function cycleTextScale() {
     const next = nextTextScale(textScale);
     setTextScale(next);
@@ -517,10 +493,6 @@ export default function LecturePage() {
       // Not an admin: the key does nothing rather than explaining a tool
       // they have never been offered.
       if (isAdmin) chooseTool("cloze");
-    },
-    margins: () => {
-      if (mode === "pdf") toggleMargins();
-      else toast(t("lesson.tools.marginsPdfOnlyToast"));
     },
     undo: () => void undo(),
     clear: () => setTool(null),
@@ -655,8 +627,6 @@ export default function LecturePage() {
         textScale={textScale}
         onTextScale={cycleTextScale}
         isAdmin={isAdmin}
-        margins={margins}
-        onMargins={toggleMargins}
       />
 
       <TocDrawer
@@ -734,7 +704,6 @@ export default function LecturePage() {
               pageCount={readyLecturePdf.page_count}
               tool={tool}
               zoom={zoom}
-              margins={margins}
               onUndoChange={setPdfCanUndo}
               onOutline={handleOutline}
               sourceQuotes={seeInLesson?.quotes ?? null}

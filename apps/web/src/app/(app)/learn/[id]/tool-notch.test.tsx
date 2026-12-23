@@ -13,18 +13,14 @@ function renderNotch(
     onPenSize = vi.fn(),
     onEraserSize = vi.fn(),
     onTool = vi.fn(),
-    onMargins = vi.fn(),
     viewMode = "pdf",
     isAdmin = false,
-    margins = false,
   }: {
     onPenSize?: Mock;
     onEraserSize?: Mock;
     onTool?: Mock;
-    onMargins?: Mock;
     viewMode?: LessonViewMode;
     isAdmin?: boolean;
-    margins?: boolean;
   } = {},
 ) {
   render(
@@ -45,12 +41,10 @@ function renderNotch(
         textScale={100}
         onTextScale={vi.fn()}
         isAdmin={isAdmin}
-        margins={margins}
-        onMargins={onMargins}
       />
     </ToastProvider>,
   );
-  return { onPenSize, onEraserSize, onTool, onMargins };
+  return { onPenSize, onEraserSize, onTool };
 }
 
 describe("ToolNotch pen sizes", () => {
@@ -120,21 +114,5 @@ describe("ToolNotch review words", () => {
     await userEvent.setup().click(button);
     expect(onTool).not.toHaveBeenCalled();
     expect(await screen.findByText("Review words are marked in Text mode.")).toBeInTheDocument();
-  });
-});
-
-describe("ToolNotch writing margins", () => {
-  test("are offered on a PDF page only, and report their state", async () => {
-    const { onMargins } = renderNotch(null, { margins: true });
-    const button = screen.getByRole("button", { name: "Margins to write in" });
-    expect(button).toHaveAttribute("aria-pressed", "true");
-
-    await userEvent.setup().click(button);
-    expect(onMargins).toHaveBeenCalled();
-  });
-
-  test("are not offered in Text mode, where there are no pages", () => {
-    renderNotch(null, { viewMode: "text" });
-    expect(screen.queryByRole("button", { name: "Margins to write in" })).not.toBeInTheDocument();
   });
 });
