@@ -59,6 +59,15 @@ export const BulbIcon = (p: IconProps) => (
   </Icon>
 );
 
+/** A bulb with a plus: adding an explanation (admins). */
+export const BulbPlusIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9 18h6M10 21h4" />
+    <path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z" />
+    <path d="M19 4v5M16.5 6.5h5" />
+  </Icon>
+);
+
 export const BulbOffIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M9 18h6M10 21h4" />

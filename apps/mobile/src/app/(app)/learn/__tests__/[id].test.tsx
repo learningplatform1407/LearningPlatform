@@ -36,6 +36,11 @@ const mockSetPlanLessonDone = jest.fn();
 
 const mockGetTextInk = jest.fn();
 const mockUpdateTextInk = jest.fn();
+const mockGetMe = jest.fn();
+const mockListExplanations = jest.fn();
+const mockCreateExplanation = jest.fn();
+const mockUpdateExplanation = jest.fn();
+const mockDeleteExplanation = jest.fn();
 
 jest.mock("@/lib/api-client", () => ({
   getApiClient: () => ({
@@ -66,6 +71,11 @@ jest.mock("@/lib/api-client", () => ({
     setPlanLessonDone: mockSetPlanLessonDone,
     getTextInk: mockGetTextInk,
     updateTextInk: mockUpdateTextInk,
+    getMe: mockGetMe,
+    listExplanations: mockListExplanations,
+    createExplanation: mockCreateExplanation,
+    updateExplanation: mockUpdateExplanation,
+    deleteExplanation: mockDeleteExplanation,
   }),
 }));
 
@@ -254,6 +264,11 @@ beforeEach(() => {
   mockGetQuestionBankTree.mockReset().mockResolvedValue({ books: [], uncategorized_lessons: [] });
   mockGetDocument.mockReset();
   mockGetTextInk.mockReset().mockResolvedValue({ strokes: [] });
+  mockGetMe.mockReset().mockResolvedValue({ id: "u1", email: "l@example.com", role: "user" });
+  mockListExplanations.mockReset().mockResolvedValue([]);
+  mockCreateExplanation.mockReset().mockResolvedValue({});
+  mockUpdateExplanation.mockReset().mockResolvedValue({});
+  mockDeleteExplanation.mockReset().mockResolvedValue(undefined);
   mockUpdateTextInk
     .mockReset()
     .mockImplementation((_id: string, data: unknown) => Promise.resolve(data));
@@ -2326,4 +2341,112 @@ test("a lesson in no book has no previous / next buttons", async () => {
   await waitFor(() => expect(mockGetQuestionBankTree).toHaveBeenCalled());
   expect(screen.queryByText("Next lesson")).toBeNull();
   expect(screen.queryByText("Previous lesson")).toBeNull();
+});
+
+describe("explanations", () => {
+  function explanation(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "e1",
+      document_id: "d1",
+      section_id: null,
+      block_index: 0,
+      char_offset: 6,
+      body: "**Venodilation** lowers preload.",
+      orphaned: false,
+      created_at: "2026-01-01",
+      updated_at: "2026-01-01",
+      ...overrides,
+    };
+  }
+
+  /** Lays the paragraph out one character per line, and puts it on the sheet. */
+  function layOut(text: string) {
+    fireEvent(screen.getByTestId("paragraph-text-0"), "textLayout", {
+      nativeEvent: {
+        lines: [...text].map((ch, i) => ({ text: ch, x: 0, y: i * 20, width: 10, height: 20 })),
+      },
+    });
+    fireEvent(screen.getByTestId("sheet-block-0"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: text.length * 20 } },
+    });
+  }
+
+  test("a learner opens one from its bulb, under its line", async () => {
+    mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    mockListExplanations.mockResolvedValue([explanation()]);
+    renderScreen();
+    await screen.findByTestId("paragraph-text-0");
+    layOut("Hello world");
+
+    const bulb = await screen.findByTestId("bulb-0:6");
+    expect(screen.queryByText("Venodilation")).toBeNull();
+    fireEvent.press(bulb);
+
+    const panel = await screen.findByTestId("explanation-panel-0:6");
+    expect(within(panel).getByText("Venodilation")).toBeTruthy();
+    expect(within(panel).queryByLabelText("Edit explanation")).toBeNull();
+
+    fireEvent.press(bulb);
+    await waitFor(() => expect(screen.queryByTestId("explanation-panel-0:6")).toBeNull());
+  });
+
+  test("a learner sees neither orphaned ones nor the explanation tool", async () => {
+    mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    mockListExplanations.mockResolvedValue([explanation({ orphaned: true })]);
+    renderScreen();
+    await screen.findByTestId("paragraph-text-0");
+    layOut("Hello world");
+
+    expect(screen.queryByTestId("bulb-0:6")).toBeNull();
+    expect(screen.queryByText("Unplaced explanations")).toBeNull();
+    expect(screen.queryByLabelText("Add explanation")).toBeNull();
+  });
+
+  test("an admin adds one under the line they tap", async () => {
+    mockGetMe.mockResolvedValue({ id: "a1", email: "a@example.com", role: "admin" });
+    mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    renderScreen();
+    await screen.findByTestId("paragraph-text-0");
+    layOut("Hello world");
+
+    fireEvent.press(await screen.findByLabelText("Add explanation"));
+    fireEvent.press(screen.getByTestId("paragraph-0"), {
+      nativeEvent: { locationX: 5, locationY: 6 * 20 + 10 },
+    });
+
+    fireEvent.changeText(
+      await screen.findByPlaceholderText(/Write the explanation/),
+      "Because of the **heart**.",
+    );
+    fireEvent.press(screen.getByLabelText("Save"));
+
+    await waitFor(() =>
+      expect(mockCreateExplanation).toHaveBeenCalledWith("d1", {
+        block_index: 0,
+        char_offset: 6,
+        body: "Because of the **heart**.",
+      }),
+    );
+  });
+
+  test("an admin places an orphaned one under a line again", async () => {
+    mockGetMe.mockResolvedValue({ id: "a1", email: "a@example.com", role: "admin" });
+    mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    mockListExplanations.mockResolvedValue([explanation({ orphaned: true, body: "Lost one." })]);
+    renderScreen();
+    expect(await screen.findByText("Lost one.")).toBeTruthy();
+    layOut("Hello world");
+
+    fireEvent.press(screen.getByLabelText("Place"));
+    fireEvent.press(screen.getByTestId("paragraph-0"), {
+      nativeEvent: { locationX: 5, locationY: 10 },
+    });
+
+    await waitFor(() =>
+      expect(mockUpdateExplanation).toHaveBeenCalledWith("d1", "e1", {
+        block_index: 0,
+        char_offset: 0,
+      }),
+    );
+  });
 });

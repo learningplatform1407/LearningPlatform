@@ -15,6 +15,9 @@ export const lightColors = {
   // tab pill and chat bubbles all sit on top of whatever is behind them.
   muted: "rgba(110, 110, 120, 0.13)",
   mutedForeground: "#6C6F76",
+  // An explanation panel on the lesson sheet: a step darker than the page,
+  // so it reads as set back behind the text (darker in both themes).
+  recessed: "rgba(110, 110, 120, 0.17)",
 
   border: "#DEDBD2",
 
@@ -70,6 +73,7 @@ export const darkColors = {
 
   muted: "rgba(200, 200, 210, 0.13)",
   mutedForeground: "#A2A39F",
+  recessed: "rgba(0, 0, 0, 0.28)",
 
   border: "#34363B",
 

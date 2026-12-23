@@ -14,6 +14,7 @@ from app.cloze.models import ClozeCard, ClozeReviewState
 from app.daily.models import DailyQuestion, DailyQuestionAttempt
 from app.db.external import auth_users
 from app.documents.models import Document, DocumentVersion, LecturePdf, LessonView
+from app.explanations.models import LessonExplanation
 from app.feed.models import FeedPost
 from app.flashcards.models import Flashcard, FlashcardReviewState
 from app.ink.models import LessonPageInk
@@ -50,6 +51,7 @@ __all__ = [
     "LearningPlanLesson",
     "LecturePdf",
     "LessonPageInk",
+    "LessonExplanation",
     "LessonTextInk",
     "LessonView",
     "NotebookEntry",

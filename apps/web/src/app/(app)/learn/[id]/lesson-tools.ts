@@ -18,6 +18,9 @@ export type LessonTool =
   // lesson itself, because the only way to choose a good gap is to read the
   // sentence around it (docs/architecture/review-words.md).
   | { kind: "cloze" }
+  // Admin only: puts an explanation under the line that is clicked
+  // (docs/architecture/explanations.md). Text view only, like notes.
+  | { kind: "explain" }
   | null;
 
 export function colorName(index: SwatchIndex): HighlightColorName {
@@ -39,7 +42,7 @@ export function pickSwatch(tool: LessonTool, color: SwatchIndex): LessonTool {
  * -- a cloze card is a pair of offsets into an extracted paragraph, which
  * only the text view renders. */
 export function toolAvailable(kind: NonNullable<LessonTool>["kind"], mode: LessonViewMode) {
-  if (kind === "note" || kind === "cloze") return mode === "text";
+  if (kind === "note" || kind === "cloze" || kind === "explain") return mode === "text";
   return true;
 }
 

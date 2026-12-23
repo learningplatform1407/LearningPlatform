@@ -101,6 +101,20 @@ def section_for_quotes(
     block = block_of_quotes(blocks, quotes)
     if block is None:
         return None
+    return _section_of_block(db, document_id, blocks, block)
+
+
+def section_for_block(db: Session, document_id: uuid.UUID, block_index: int) -> uuid.UUID | None:
+    """The section that block `block_index` of the lesson's text sits in."""
+    blocks = _current_blocks(db, document_id)
+    if blocks is None:
+        return None
+    return _section_of_block(db, document_id, blocks, block_index)
+
+
+def _section_of_block(
+    db: Session, document_id: uuid.UUID, blocks: list[dict[str, Any]], block: int
+) -> uuid.UUID | None:
     spans = derive_sections(blocks)
     sections = active_sections(db, document_id)
     if len(sections) != len(spans):

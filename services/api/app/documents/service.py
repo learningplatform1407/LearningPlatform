@@ -27,6 +27,7 @@ from app.documents.storage import (
     download_object,
     upload_object,
 )
+from app.explanations.service import follow_text_replace
 from app.sections.service import refresh_lesson_sections
 from app.text_ink.service import repoint_text_ink
 
@@ -220,6 +221,8 @@ def replace_lecture_text(
     # Sections follow the new text (kept by heading, see app/sections), and
     # each question is placed again from its quotes in it.
     refresh_lesson_sections(db, document.id)
+    # Explanations follow their paragraphs, into the refreshed sections.
+    follow_text_replace(db, document.id, moved)
     db.commit()
 
     # Everything left pointing at old_version (annotations on changed/image

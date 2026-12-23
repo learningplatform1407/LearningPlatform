@@ -81,24 +81,30 @@ export function blockAtY(blocks: SheetBlock[], y: number): SheetBlock | null {
 }
 
 /** A stroke drawn in sheet units, anchored to the block its first point is
- * in. Width is in sheet units too. */
+ * in. Width is in sheet units too. `close` takes a point's offset into its
+ * block with explanation panels open back to where it is with them closed
+ * (`closedY`), which is how ink is stored; the whole stroke moves by what
+ * its first point does, as `placeStroke` moves it back. */
 export function anchorStroke(
   points: StrokePoint[],
   width: number,
   color: string,
   blocks: SheetBlock[],
+  close?: (blockIndex: number, yInBlock: number) => number,
 ): TextStroke | null {
   const first = points[0];
   if (!first) return null;
   const block = blockAtY(blocks, first.y);
   if (!block) return null;
+  const firstY = first.y - block.top;
+  const lift = close ? firstY - close(block.index, firstY) : 0;
   return {
     block_index: block.index,
     color,
     width: width / SHEET_WIDTH,
     points: points.map((p) => ({
       x: p.x / SHEET_WIDTH,
-      y: (p.y - block.top) / SHEET_WIDTH,
+      y: (p.y - block.top - lift) / SHEET_WIDTH,
       pressure: p.pressure ?? null,
     })),
   };

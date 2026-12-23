@@ -79,6 +79,12 @@ describe("anchoring and placing round-trip", () => {
     expect(placed.points.map((p) => Math.round(p.y))).toEqual([180, 310]);
   });
 
+  test("drawn with a panel open above it, a stroke is stored as if it were closed", () => {
+    const stroke = anchorStroke(points, 2, "#000", BLOCKS, (_block, y) => y - 50)!;
+    expect(stroke.points[0]!.y * SHEET_WIDTH).toBeCloseTo(-20);
+    expect(stroke.points[1]!.y * SHEET_WIDTH).toBeCloseTo(110);
+  });
+
   test("a stroke whose block isn't on the sheet isn't placed", () => {
     const stroke = anchorStroke(points, 2, "#000", BLOCKS)!;
     expect(placeStroke(stroke, new Map([[0, 0]]))).toBeNull();

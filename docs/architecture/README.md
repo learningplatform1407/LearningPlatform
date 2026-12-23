@@ -43,6 +43,8 @@ the system grows.
   across a text replace and is retired rather than deleted, and how a
   question's section comes from its source quotes while the question stays
   listed per lesson.
+- [`explanations.md`](./explanations.md) — admin explanations under a line of
+  the Text view: data, the API, orphaning on text replace, and the panel split.
 - [`text-sheet.md`](./text-sheet.md) — the Text view as a fixed sheet: one
   width and type on every device, scaled to the screen, so ink drawn on it
   (stored per block) lands on the same words everywhere.

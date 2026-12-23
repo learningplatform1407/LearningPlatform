@@ -51,6 +51,7 @@ import { TocDrawer, type TocHeading } from "./toc-drawer";
 import { ToolNotch } from "./tool-notch";
 import { useLessonKeys } from "./use-lesson-keys";
 import { useTabSwipe } from "./use-tab-swipe";
+import { useExplanations } from "./use-explanations";
 import { useTextInk } from "./use-text-ink";
 
 const TEXT_SCALE_KEY = "lp-text-scale";
@@ -152,6 +153,7 @@ export default function LecturePage() {
     queryFn: () => getBrowserApiClient().getMe(),
   });
   const isAdmin = me.data?.role === "admin";
+  const explanations = useExplanations(params.id, version?.status === "ready");
 
   // Only fetched while an admin actually holds the review-word tool. The
   // cards say where every gap in the lesson is, so a learner's reader never
@@ -430,12 +432,14 @@ export default function LecturePage() {
 
   // -- Tools -----------------------------------------------------------
 
-  function chooseTool(kind: "pen" | "eraser" | "note" | "cloze") {
+  function chooseTool(kind: "pen" | "eraser" | "note" | "cloze" | "explain") {
     if (!toolAvailable(kind, mode)) {
       toast(
         kind === "cloze"
           ? t("lesson.tools.reviewWordsTextOnlyToast")
-          : t("lesson.tools.noteTextOnlyToast"),
+          : kind === "explain"
+            ? t("lesson.explanations.toolTextOnly")
+            : t("lesson.tools.noteTextOnlyToast"),
       );
       return;
     }
@@ -444,6 +448,7 @@ export default function LecturePage() {
     // render, and showing a toast from there updates the toast provider
     // mid-render.
     if (kind === "cloze" && tool?.kind !== "cloze") toast(t("lesson.tools.reviewWordsHint"));
+    if (kind === "explain" && tool?.kind !== "explain") toast(t("lesson.explanations.toolHint"));
     setTool((current) => {
       if (current?.kind === kind) return null;
       if (kind === "pen") {
@@ -761,6 +766,14 @@ export default function LecturePage() {
                   onOpenNote={openNote}
                   sources={sourcesByBlock}
                   clozeWords={tool?.kind === "cloze" ? clozeWords : undefined}
+                  explanations={explanations.explanations}
+                  isAdmin={isAdmin}
+                  onSaveExplanation={explanations.save}
+                  onDeleteExplanation={(e) => void explanations.remove(e)}
+                  onPlaceExplanation={(e, block, offset) =>
+                    void explanations.place(e, block, offset)
+                  }
+                  onUploadExplanationImage={explanations.uploadImage}
                 />
               )}
             </>

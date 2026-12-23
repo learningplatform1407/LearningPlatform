@@ -699,6 +699,36 @@ export const lessonTextInkSchema = z.object({
   strokes: z.array(textStrokeSchema),
 });
 
+/** An admin's explanation under a line of a lesson's text: it opens under
+ * the line holding character `char_offset` of paragraph `block_index`.
+ * `orphaned` ones lost their paragraph to a text replace and are listed to
+ * admins only. The body is paragraphs, **bold**, "- " bullets and
+ * ![](path) image lines (parseExplanation in @lp/ui). */
+export const explanationSchema = z.object({
+  id: z.string(),
+  document_id: z.string(),
+  section_id: z.string().nullable(),
+  block_index: z.number().int(),
+  char_offset: z.number().int(),
+  body: z.string(),
+  orphaned: z.boolean(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export const explanationCreateRequestSchema = z.object({
+  block_index: z.number().int().min(0),
+  char_offset: z.number().int().min(0),
+  body: z.string().min(1).max(10_000),
+});
+
+export const explanationUpdateRequestSchema = explanationCreateRequestSchema.partial();
+
+export const explanationImageUploadRequestSchema = z.object({
+  mime_type: z.string(),
+  size_bytes: z.number().int().min(1),
+});
+
 /** The words on a PDF page with their boxes ([x0, y0, x1, y1] in page
  * units), for clients whose PDF view exposes no text (mobile). `line`
  * groups the words of one printed line. */

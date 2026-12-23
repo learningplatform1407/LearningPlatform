@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -12,9 +13,21 @@ import {
   type ReactNode,
 } from "react";
 
-import type { Annotation, ExtractedContent, StrokePoint, TextStroke } from "@lp/contracts";
+import type {
+  Annotation,
+  Explanation,
+  ExtractedContent,
+  StrokePoint,
+  TextStroke,
+} from "@lp/contracts";
 import {
   anchorStroke,
+  closedY,
+  lineOfOffset,
+  panelShift,
+  splitOffsets,
+  SHEET_TEXT_WIDTH,
+  type OpenPanel,
   highlightIndex,
   pageColors,
   PEN_SIZE_SCALE,
@@ -35,6 +48,7 @@ import { NoteIcon } from "@/components/icons";
 import { spliceAnnotations } from "@/lib/text-offset";
 import { useI18n } from "@/lib/i18n";
 
+import { ExplanationBody, ExplanationPanel, type ExplanationDraft } from "./explanation-panel";
 import { ExtractedImage } from "./extracted-image";
 import { strokePath } from "./pdf-geometry";
 import { letterRanges, type BlockRange, type LessonTool, type LetterRange } from "./lesson-tools";
@@ -102,6 +116,12 @@ export function TextLessonView({
   onOpenNote,
   sources,
   clozeWords,
+  explanations = NO_EXPLANATIONS,
+  isAdmin = false,
+  onSaveExplanation,
+  onDeleteExplanation,
+  onPlaceExplanation,
+  onUploadExplanationImage,
 }: {
   blocks: ExtractedBlock[];
   annotations: Annotation[];
@@ -127,7 +147,17 @@ export function TextLessonView({
   /** A finished drag (or tap) with a marking tool, split per block. */
   onMark: (ranges: BlockRange[]) => void;
   onOpenNote: (annotationId: string) => void;
+  /** The lesson's explanations (orphaned ones too, for an admin). */
+  explanations?: Explanation[];
+  isAdmin?: boolean;
+  /** Creates (no id) or edits an explanation; whether it saved. */
+  onSaveExplanation?: (draft: ExplanationDraft) => Promise<boolean>;
+  onDeleteExplanation?: (explanation: Explanation) => void;
+  /** Puts an orphaned explanation under a line again. */
+  onPlaceExplanation?: (explanation: Explanation, blockIndex: number, charOffset: number) => void;
+  onUploadExplanationImage?: (file: File) => Promise<string | null>;
 }) {
+  const { t } = useI18n();
   const frameRef = useRef<HTMLDivElement>(null);
   const articleRef = useRef<HTMLElement>(null);
   const drag = useRef<{ anchor: LetterRef; current: LetterRef } | null>(null);
@@ -150,7 +180,16 @@ export function TextLessonView({
   // what changed rather than walking every letter of the lesson.
   const letterElements = useRef<HTMLElement[]>([]);
   const painted = useRef<[number, number] | null>(null);
-  const marking = tool !== null && tool.kind !== "pen";
+  const marking = tool !== null && tool.kind !== "pen" && tool.kind !== "explain";
+  // Explanations open in this visit (not remembered), the editor, and the
+  // orphan an admin is placing again.
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set());
+  const [editing, setEditing] = useState<ExplanationDraft | null>(null);
+  const [placing, setPlacing] = useState<Explanation | null>(null);
+  // Each paragraph's lines (character ranges, and where they sit) and each
+  // open panel's height, measured from the layout.
+  const [lines, setLines] = useState<ReadonlyMap<number, SheetLine[]>>(new Map());
+  const [panelHeights, setPanelHeights] = useState<ReadonlyMap<string, number>>(new Map());
 
   // The column's width, which the sheet is fitted to.
   useLayoutEffect(() => {
@@ -171,6 +210,18 @@ export function TextLessonView({
     if (!article) return;
     const measure = () => {
       setSheetHeight(article.offsetHeight);
+      const measuredLines = measureLines(article);
+      setLines((previous) => (sameLines(previous, measuredLines) ? previous : measuredLines));
+      const heights = new Map<string, number>();
+      for (const panel of article.querySelectorAll<HTMLElement>("[data-panel]")) {
+        // Plus its 6px margin either side.
+        heights.set(panel.dataset.panel!, panel.offsetHeight + 12);
+      }
+      setPanelHeights((previous) =>
+        previous.size === heights.size && [...heights].every(([k, h]) => previous.get(k) === h)
+          ? previous
+          : heights,
+      );
       const tops: SheetBlock[] = [];
       for (const element of article.querySelectorAll<HTMLElement>("[data-block-index]")) {
         tops.push({ index: Number(element.dataset.blockIndex), top: element.offsetTop });
@@ -188,7 +239,117 @@ export function TextLessonView({
     const observer = new ResizeObserver(measure);
     observer.observe(article);
     return () => observer.disconnect();
-  }, [blocks, annotations]);
+  }, [blocks, annotations, openIds, editing, explanations]);
+
+  // Which explanations are visible, and on which line of their paragraph.
+  const placedExplanations = useMemo(() => explanations.filter((e) => !e.orphaned), [explanations]);
+  const orphans = isAdmin ? explanations.filter((e) => e.orphaned) : NO_EXPLANATIONS;
+  const lineOf = (blockIndex: number, offset: number) =>
+    lineOfOffset(lines.get(blockIndex) ?? [], offset) ?? 0;
+
+  // Per paragraph: where it is cut, and the panel at each cut.
+  const cutsByBlock = new Map<number, { offset: number; line: number; key: string }[]>();
+  const openPanels: OpenPanel[] = [];
+  {
+    const anchorsByBlock = new Map<number, number[]>();
+    for (const e of placedExplanations) {
+      if (!openIds.has(e.id)) continue;
+      anchorsByBlock.set(e.block_index, [
+        ...(anchorsByBlock.get(e.block_index) ?? []),
+        e.char_offset,
+      ]);
+    }
+    if (editing) {
+      const list = anchorsByBlock.get(editing.block_index) ?? [];
+      anchorsByBlock.set(editing.block_index, [...list, editing.char_offset]);
+    }
+    for (const [blockIndex, anchors] of anchorsByBlock) {
+      const blockLines = lines.get(blockIndex) ?? fallbackLines(blocks[blockIndex]?.text ?? "");
+      const cuts = splitOffsets(blockLines, anchors).map((cut) => ({
+        ...cut,
+        key: `${blockIndex}:${cut.line}`,
+      }));
+      cutsByBlock.set(blockIndex, cuts);
+      for (const cut of cuts) {
+        openPanels.push({
+          blockIndex,
+          // Lines are on a fixed grid, so this is where the line ends with
+          // no panel open -- the coordinates ink is stored in.
+          splitY: (cut.line + 1) * SHEET_TYPE.bodyLine,
+          height: panelHeights.get(cut.key) ?? 0,
+        });
+      }
+    }
+  }
+  const shift = (blockIndex: number, y: number) => panelShift(openPanels, blockIndex, y);
+  const panelsKey = panelKeyOf(openPanels);
+  const close = (blockIndex: number, y: number) => closedY(openPanels, blockIndex, y);
+
+  function panelFor(blockIndex: number, line: number, key: string) {
+    const here = placedExplanations.filter(
+      (e) =>
+        e.block_index === blockIndex &&
+        openIds.has(e.id) &&
+        lineOf(blockIndex, e.char_offset) === line,
+    );
+    const draftHere =
+      editing &&
+      editing.block_index === blockIndex &&
+      lineOf(blockIndex, editing.char_offset) === line
+        ? editing
+        : null;
+    return (
+      <ExplanationPanel
+        key={key}
+        panelKey={key}
+        explanations={here}
+        draft={draftHere}
+        isAdmin={isAdmin}
+        onEdit={(e) =>
+          setEditing({
+            id: e.id,
+            block_index: e.block_index,
+            char_offset: e.char_offset,
+            body: e.body,
+          })
+        }
+        onDelete={(e) => {
+          if (window.confirm(t("lesson.explanations.deleteConfirm"))) onDeleteExplanation?.(e);
+        }}
+        onSaveDraft={async (body) => {
+          if (!editing || !onSaveExplanation) return false;
+          const ok = await onSaveExplanation({ ...editing, body });
+          if (ok) {
+            if (editing.id) setOpenIds((ids) => new Set(ids).add(editing.id!));
+            setEditing(null);
+          }
+          return ok;
+        }}
+        onCancelDraft={() => setEditing(null)}
+        onUploadImage={onUploadExplanationImage ?? (async () => null)}
+      />
+    );
+  }
+
+  // A bulb per line that has explanations, in the gutter beside the line.
+  const bulbs: { key: string; top: number; ids: string[] }[] = [];
+  {
+    const byLine = new Map<string, { blockIndex: number; line: number; ids: string[] }>();
+    for (const e of placedExplanations) {
+      const line = lineOf(e.block_index, e.char_offset);
+      const key = `${e.block_index}:${line}`;
+      const entry = byLine.get(key) ?? { blockIndex: e.block_index, line, ids: [] };
+      entry.ids.push(e.id);
+      byLine.set(key, entry);
+    }
+    for (const [key, entry] of byLine) {
+      const measured = lines.get(entry.blockIndex)?.[entry.line]?.top;
+      const blockTop = blockTops.find((b) => b.index === entry.blockIndex)?.top;
+      const top =
+        measured ?? (blockTop === undefined ? null : blockTop + entry.line * SHEET_TYPE.bodyLine);
+      if (top !== null) bulbs.push({ key, top, ids: entry.ids });
+    }
+  }
 
   const topsByIndex = useMemo(
     () => new Map(blockTops.map((block) => [block.index, block.top])),
@@ -198,9 +359,11 @@ export function TextLessonView({
   const placed = useMemo(
     () =>
       shownStrokes
-        .map((stroke) => placeStroke(stroke, topsByIndex))
+        .map((stroke) => placeStroke(stroke, topsByIndex, shift))
         .filter((stroke) => stroke !== null),
-    [shownStrokes, topsByIndex],
+    // `shift` follows the open panels, which `panelsKey` spells out.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shownStrokes, topsByIndex, panelsKey],
   );
 
   /** A pointer position in sheet units. */
@@ -217,7 +380,7 @@ export function TextLessonView({
     const size = tool?.kind === "eraser" ? tool.size : "medium";
     const radius = SHEET_ERASER_RADIUS * PEN_SIZE_SCALE[size];
     const next = base.filter((stroke) => {
-      const at = placeStroke(stroke, topsByIndex);
+      const at = placeStroke(stroke, topsByIndex, shift);
       return !at || !sheetStrokeHit(at.points, at.width, point.x, point.y, radius);
     });
     return next.length === base.length ? base : next;
@@ -273,6 +436,7 @@ export function TextLessonView({
         current.width,
         pageColors.pens[tool.color],
         blockTops,
+        close,
       );
       if (stroke) onStrokes?.([...strokes, stroke], strokes);
     } else if (current.kept.length !== strokes.length) {
@@ -331,6 +495,21 @@ export function TextLessonView({
 
   function handlePointerDown(event: ReactPointerEvent<HTMLElement>) {
     if (event.button > 0) return;
+    // An admin choosing a line: for a new explanation, or to place an
+    // orphaned one again. The explanation hangs off the letter clicked.
+    if (placing || tool?.kind === "explain") {
+      const letter = letterFromElement(event.target as Element);
+      if (!letter) return;
+      event.preventDefault();
+      if (placing) {
+        onPlaceExplanation?.(placing, letter.block, letter.start);
+        setOpenIds((ids) => new Set(ids).add(placing.id));
+        setPlacing(null);
+      } else {
+        setEditing({ block_index: letter.block, char_offset: letter.start, body: "" });
+      }
+      return;
+    }
     if (inkTool) {
       event.preventDefault();
       event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -421,6 +600,35 @@ export function TextLessonView({
           className="absolute top-0 left-0 flow-root origin-top-left font-medium text-foreground data-ink:cursor-crosshair data-ink:touch-none data-ink:select-none data-marking:cursor-text data-marking:touch-none data-marking:select-none"
         >
           {blocks.map((block, index) => renderBlock(block, index))}
+          {bulbs.map((bulb) => {
+            const open = bulb.ids.every((id) => openIds.has(id));
+            return (
+              <button
+                key={bulb.key}
+                type="button"
+                data-bulb={bulb.key}
+                aria-label={t("lesson.explanations.open")}
+                aria-expanded={open}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() =>
+                  setOpenIds((ids) => {
+                    const next = new Set(ids);
+                    for (const id of bulb.ids) {
+                      if (open) next.delete(id);
+                      else next.add(id);
+                    }
+                    return next;
+                  })
+                }
+                style={{ top: bulb.top + 2, left: SHEET_TEXT_WIDTH + 4 }}
+                className={`absolute flex h-[20px] w-[20px] items-center justify-center rounded-full text-[12px] leading-none shadow-bubble ${
+                  open ? "bg-[#f5c400]" : "bg-[#fff4c2] hover:bg-[#ffe680]"
+                }`}
+              >
+                <span aria-hidden="true">💡</span>
+              </button>
+            );
+          })}
           <svg
             aria-hidden="true"
             width={SHEET_WIDTH}
@@ -452,6 +660,44 @@ export function TextLessonView({
           </svg>
         </article>
       </div>
+      {orphans.length > 0 && (
+        <section
+          aria-label={t("lesson.explanations.unplacedTitle")}
+          className="mx-auto mt-lg flex flex-col gap-sm rounded-md border border-dashed border-border p-md"
+          style={{ maxWidth: SHEET_WIDTH * scale }}
+        >
+          <h3 className="m-0 text-sm font-extrabold">{t("lesson.explanations.unplacedTitle")}</h3>
+          <p className="m-0 text-xs text-muted-foreground">
+            {placing ? t("lesson.explanations.placeHint") : t("lesson.explanations.unplacedHint")}
+          </p>
+          {orphans.map((orphan) => (
+            <div key={orphan.id} className="rounded-md bg-recessed p-sm text-sm">
+              <ExplanationBody body={orphan.body} />
+              <div className="mt-xs flex gap-sm text-xs font-bold">
+                <button
+                  type="button"
+                  aria-pressed={placing?.id === orphan.id}
+                  onClick={() => setPlacing(placing?.id === orphan.id ? null : orphan)}
+                  className="underline"
+                >
+                  {t("lesson.explanations.place")}
+                </button>
+                <button
+                  type="button"
+                  className="text-danger underline"
+                  onClick={() => {
+                    if (window.confirm(t("lesson.explanations.deleteConfirm"))) {
+                      onDeleteExplanation?.(orphan);
+                    }
+                  }}
+                >
+                  {t("lesson.explanations.delete")}
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 
@@ -495,12 +741,67 @@ export function TextLessonView({
         sources={sources?.get(index)}
         clozeWords={clozeWords?.get(index)}
         onOpenNote={openNote}
+        cuts={cutsByBlock.get(index)?.map((cut) => cut.offset)}
+        panels={cutsByBlock.get(index)?.map((cut) => panelFor(index, cut.line, cut.key))}
       />
     );
   }
 }
 
 const NO_STROKES: TextStroke[] = [];
+const NO_EXPLANATIONS: Explanation[] = [];
+
+/** A line of a paragraph: its letters' character range, and its top. */
+interface SheetLine {
+  start: number;
+  end: number;
+  top: number;
+}
+
+/** Each paragraph's lines, read off its letters' positions (offsetTop is in
+ * sheet units: the transform doesn't touch it). */
+function measureLines(article: HTMLElement): Map<number, SheetLine[]> {
+  const byBlock = new Map<number, SheetLine[]>();
+  for (const letter of article.querySelectorAll<HTMLElement>("[data-gi]")) {
+    const block = Number(letter.dataset.block);
+    const start = Number(letter.dataset.ls);
+    const end = Number(letter.dataset.le);
+    const top = letter.offsetTop;
+    const list = byBlock.get(block) ?? [];
+    const last = list[list.length - 1];
+    if (last && Math.abs(last.top - top) < SHEET_TYPE.bodyLine / 2) last.end = end;
+    else list.push({ start, end, top });
+    byBlock.set(block, list);
+  }
+  return byBlock;
+}
+
+function sameLines(a: ReadonlyMap<number, SheetLine[]>, b: Map<number, SheetLine[]>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [block, lines] of b) {
+    const other = a.get(block);
+    if (
+      !other ||
+      other.length !== lines.length ||
+      other.some(
+        (l, i) => l.start !== lines[i]!.start || l.end !== lines[i]!.end || l.top !== lines[i]!.top,
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Before anything is measured: the paragraph as one line. */
+function fallbackLines(text: string): SheetLine[] {
+  return [{ start: 0, end: text.length, top: 0 }];
+}
+
+/** A stable key for the set of open panels, for memo dependencies. */
+function panelKeyOf(panels: OpenPanel[]): string {
+  return panels.map((p) => `${p.blockIndex}:${p.splitY}:${p.height}`).join("|");
+}
 
 const NO_LETTERS: LetterRange[] = [];
 const NO_ANNOTATIONS: Annotation[] = [];
@@ -514,6 +815,8 @@ const Paragraph = memo(function Paragraph({
   sources,
   clozeWords,
   onOpenNote,
+  cuts,
+  panels,
 }: {
   blockIndex: number;
   text: string;
@@ -523,6 +826,10 @@ const Paragraph = memo(function Paragraph({
   sources?: { start: number; end: number }[];
   clozeWords?: { start: number; end: number }[];
   onOpenNote: (annotationId: string) => void;
+  /** Offsets where the paragraph is cut, each at a line's start, for the
+   * explanation panel at the same index of `panels` to open there. */
+  cuts?: number[];
+  panels?: ReactNode[];
 }) {
   // Block-level notes (no offsets) predate range-anchored ones; their bubble
   // sits at the end of the paragraph.
@@ -537,14 +844,16 @@ const Paragraph = memo(function Paragraph({
   // are cut there too -- `wordEndAfter` and `splitSegmentsAt` do the same job
   // in the phone's reader.
   const bubbleOffset = (note: Annotation) => wordEndAfter(text, note.end_offset ?? 0);
-  const segments = splitSegmentsAt(
-    spliceAnnotations(text, annotations),
-    rangeNotes.map(bubbleOffset),
-  );
+  const segments = splitSegmentsAt(spliceAnnotations(text, annotations), [
+    ...rangeNotes.map(bubbleOffset),
+    ...(cuts ?? []),
+  ]);
 
   let cursor = 0;
   let letterCursor = 0;
-  const children: ReactNode[] = [];
+  let children: ReactNode[] = [];
+  // The paragraph's parts, one per cut plus the last; a panel between each.
+  const parts: ReactNode[][] = [];
   const bubbled = new Set<string>();
 
   segments.forEach((segment, segmentIndex) => {
@@ -629,6 +938,10 @@ const Paragraph = memo(function Paragraph({
         <NoteBubble key={`n${note.id}`} noteId={note.id} onClick={() => onOpenNote(note.id)} />,
       );
     }
+    if (cuts?.includes(end)) {
+      parts.push(children);
+      children = [];
+    }
   });
 
   // A note anchored past the end of the text it was written on -- a
@@ -642,13 +955,30 @@ const Paragraph = memo(function Paragraph({
     }
   }
 
+  const notesAtEnd = blockNotes.map((note) => (
+    <NoteBubble key={note.id} noteId={note.id} onClick={() => onOpenNote(note.id)} />
+  ));
+  if (!cuts?.length) {
+    return (
+      <p data-block-index={blockIndex} style={{ marginBottom: SHEET_TYPE.paragraphGap }}>
+        {children}
+        {notesAtEnd}
+      </p>
+    );
+  }
+  // Cut under some of its lines: each part is a paragraph of its own and the
+  // panels sit between them. A cut is at a line's start, and the text is
+  // left-aligned, so every part wraps exactly as the whole did.
+  parts.push([...children, ...notesAtEnd]);
   return (
-    <p data-block-index={blockIndex} style={{ marginBottom: SHEET_TYPE.paragraphGap }}>
-      {children}
-      {blockNotes.map((note) => (
-        <NoteBubble key={note.id} noteId={note.id} onClick={() => onOpenNote(note.id)} />
+    <div data-block-index={blockIndex} style={{ marginBottom: SHEET_TYPE.paragraphGap }}>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {part.length > 0 && <p className="m-0">{part}</p>}
+          {panels?.[i]}
+        </Fragment>
       ))}
-    </p>
+    </div>
   );
 });
 
