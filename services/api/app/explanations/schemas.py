@@ -15,7 +15,6 @@ class ExplanationResponse(BaseModel):
     block_index: int
     char_offset: int
     body: str
-    orphaned: bool
     created_at: datetime
     updated_at: datetime
 
@@ -28,7 +27,7 @@ class ExplanationCreateRequest(BaseModel):
 
 class ExplanationUpdateRequest(BaseModel):
     """Any of the three. Sending `block_index` (with `char_offset`) moves the
-    explanation, which is how an orphaned one is placed again."""
+    explanation to another line."""
 
     block_index: int | None = Field(default=None, ge=0)
     char_offset: int | None = Field(default=None, ge=0)

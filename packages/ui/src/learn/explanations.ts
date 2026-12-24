@@ -102,6 +102,53 @@ export function closedY(panels: OpenPanel[], blockIndex: number, y: number): num
   return y - above;
 }
 
+/** Where each open panel sits on the sheet, top to bottom, in sheet units
+ * (`tops`: each block's measured top, with the panels open). */
+export function panelBands(
+  panels: OpenPanel[],
+  tops: ReadonlyMap<number, number>,
+): { top: number; bottom: number }[] {
+  const bands: { top: number; bottom: number }[] = [];
+  for (const panel of panels) {
+    const blockTop = tops.get(panel.blockIndex);
+    if (blockTop === undefined) continue;
+    let above = 0;
+    for (const other of panels) {
+      if (other.blockIndex === panel.blockIndex && other.splitY < panel.splitY) {
+        above += other.height;
+      }
+    }
+    const top = blockTop + panel.splitY + above;
+    bands.push({ top, bottom: top + panel.height });
+  }
+  return bands;
+}
+
+/**
+ * A pen's points (sheet units, panels open) as the runs that lie off every
+ * panel: nothing is drawn on an explanation. A run is cut where the pen goes
+ * onto a panel and a new one starts where it comes off.
+ */
+export function runsOffPanels<P extends { y: number }>(
+  points: P[],
+  bands: { top: number; bottom: number }[],
+): P[][] {
+  const runs: P[][] = [];
+  let current: P[] | null = null;
+  for (const point of points) {
+    if (bands.some((band) => point.y >= band.top && point.y < band.bottom)) {
+      current = null;
+      continue;
+    }
+    if (!current) {
+      current = [];
+      runs.push(current);
+    }
+    current.push(point);
+  }
+  return runs;
+}
+
 /**
  * Where a paragraph is cut to open panels under some of its lines: given the
  * paragraph's lines (each a character range, in order), the offsets of the

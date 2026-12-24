@@ -770,9 +770,6 @@ export default function LecturePage() {
                   isAdmin={isAdmin}
                   onSaveExplanation={explanations.save}
                   onDeleteExplanation={(e) => void explanations.remove(e)}
-                  onPlaceExplanation={(e, block, offset) =>
-                    void explanations.place(e, block, offset)
-                  }
                   onUploadExplanationImage={explanations.uploadImage}
                 />
               )}

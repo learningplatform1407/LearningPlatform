@@ -89,11 +89,6 @@ export const lesson = {
     imageFailed: "Couldn't upload the image.",
     imageType: "Only JPEG, PNG and WebP images.",
     saveFailed: "Couldn't save the explanation.",
-    unplacedTitle: "Unplaced explanations",
-    unplacedHint:
-      "Their paragraph changed when the text was replaced. Place each one under a line again, or delete it. Only admins see these.",
-    place: "Place",
-    placeHint: "Tap the line this explanation belongs under.",
   },
   toc: {
     title: "Table of contents",

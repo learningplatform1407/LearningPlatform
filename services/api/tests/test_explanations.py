@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user
 from app.auth.schemas import AuthenticatedUser
+from app.explanations.models import LessonExplanation
 from app.main import app
 from app.sections.models import Section
 from tests.test_sections import (  # noqa: F401
@@ -43,7 +44,6 @@ def _add(client: TestClient, lesson: str, **overrides: object) -> dict:
 def test_an_admin_adds_one_and_a_learner_reads_it(admin_client: TestClient, lesson: str) -> None:  # noqa: F811
     added = _add(admin_client, lesson)
     assert added["block_index"] == 1 and added["char_offset"] == 8
-    assert added["orphaned"] is False
 
     _as_learner()
     listed = admin_client.get(f"/v1/documents/{lesson}/explanations").json()
@@ -137,42 +137,37 @@ def test_the_image_upload_url_is_under_the_lessons_folder(
     assert refused.json()["code"] == "unsupported_media_type"
 
 
-def test_a_text_replace_moves_it_with_its_paragraph_or_orphans_it(
+def test_a_text_replace_moves_it_with_its_paragraph_or_drops_it(
     admin_client: TestClient,  # noqa: F811
     lesson: str,
+    db_session: Session,
 ) -> None:
     kept = _add(admin_client, lesson, block_index=1)
     lost = _add(admin_client, lesson, block_index=2, char_offset=0)
 
-    # A paragraph inserted before both; the second one rewritten.
+    # A paragraph inserted before both; the second one removed.
     _replace(
         admin_client,
         lesson,
-        [
-            _heading("Preload"),
-            _para("New."),
-            _para("Nitrates cause venodilation."),
-            _para("Other."),
-        ],
+        [_heading("Preload"), _para("New."), _para("Nitrates cause venodilation.")],
     )
 
-    listed = {e["id"]: e for e in admin_client.get(f"/v1/documents/{lesson}/explanations").json()}
-    assert listed[kept["id"]]["block_index"] == 2
-    assert listed[kept["id"]]["orphaned"] is False
-    assert listed[lost["id"]]["orphaned"] is True
-
-    # A learner doesn't see the orphan.
-    _as_learner()
-    learner_view = admin_client.get(f"/v1/documents/{lesson}/explanations").json()
-    assert [e["id"] for e in learner_view] == [kept["id"]]
+    listed = admin_client.get(f"/v1/documents/{lesson}/explanations").json()
+    assert [(e["id"], e["block_index"]) for e in listed] == [(kept["id"], 2)]
+    assert db_session.get(LessonExplanation, UUID(lost["id"])) is None
 
 
-def test_placing_an_orphan_again_brings_it_back(admin_client: TestClient, lesson: str) -> None:  # noqa: F811
-    added = _add(admin_client, lesson, block_index=2, char_offset=0)
-    _replace(admin_client, lesson, [_heading("Preload"), _para("Nitrates cause venodilation.")])
-    base = f"/v1/documents/{lesson}/explanations/{added['id']}"
-    placed = admin_client.patch(base, json={"block_index": 1, "char_offset": 3}).json()
-    assert placed["orphaned"] is False and placed["block_index"] == 1
+def test_a_rewritten_paragraph_takes_its_explanations_with_it(
+    admin_client: TestClient,  # noqa: F811
+    lesson: str,
+) -> None:
+    _add(admin_client, lesson, block_index=2, char_offset=0)
+    _replace(
+        admin_client,
+        lesson,
+        [_heading("Preload"), _para("Nitrates cause venodilation."), _para("Rewritten.")],
+    )
+    assert admin_client.get(f"/v1/documents/{lesson}/explanations").json() == []
 
 
 def test_an_unknown_lesson_is_404(admin_client: TestClient) -> None:  # noqa: F811

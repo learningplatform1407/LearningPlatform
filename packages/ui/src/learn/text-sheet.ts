@@ -1,3 +1,5 @@
+import { closedY, panelShift, type OpenPanel } from "./explanations";
+
 /**
  * The lesson's Text view as a fixed sheet (docs/architecture/text-sheet.md).
  *
@@ -80,60 +82,87 @@ export function blockAtY(blocks: SheetBlock[], y: number): SheetBlock | null {
   return found ?? blocks[0] ?? null;
 }
 
+/**
+ * The sheet with every explanation panel closed: each block's top then
+ * (`tops` are measured with the panels open). A panel pushes down every
+ * block after its own.
+ */
+function closedTops(tops: ReadonlyMap<number, number>, panels: OpenPanel[]): Map<number, number> {
+  const closed = new Map<number, number>();
+  for (const [index, top] of tops) {
+    let above = 0;
+    for (const panel of panels) if (panel.blockIndex < index) above += panel.height;
+    closed.set(index, top - above);
+  }
+  return closed;
+}
+
+function sortedBlocks(tops: ReadonlyMap<number, number>): SheetBlock[] {
+  return [...tops].map(([index, top]) => ({ index, top })).sort((a, b) => a.top - b.top);
+}
+
 /** A stroke drawn in sheet units, anchored to the block its first point is
- * in. Width is in sheet units too. `close` takes a point's offset into its
- * block with explanation panels open back to where it is with them closed
- * (`closedY`), which is how ink is stored; the whole stroke moves by what
- * its first point does, as `placeStroke` moves it back. */
+ * over. Width is in sheet units too. Ink is stored as if every explanation
+ * panel were closed: with `panels` open, each point is first taken back to
+ * where it is with them closed, by the block it is over. */
 export function anchorStroke(
   points: StrokePoint[],
   width: number,
   color: string,
   blocks: SheetBlock[],
-  close?: (blockIndex: number, yInBlock: number) => number,
+  panels: OpenPanel[] = [],
 ): TextStroke | null {
   const first = points[0];
-  if (!first) return null;
-  const block = blockAtY(blocks, first.y);
-  if (!block) return null;
-  const firstY = first.y - block.top;
-  const lift = close ? firstY - close(block.index, firstY) : 0;
+  if (!first || blocks.length === 0) return null;
+  const open = new Map(blocks.map((b) => [b.index, b.top]));
+  const closed = closedTops(open, panels);
+  const toClosed = (y: number) => {
+    const block = blockAtY(blocks, y)!;
+    return closed.get(block.index)! + closedY(panels, block.index, y - block.top);
+  };
+  const anchor = blockAtY(sortedBlocks(closed), toClosed(first.y))!;
   return {
-    block_index: block.index,
+    block_index: anchor.index,
     color,
     width: width / SHEET_WIDTH,
     points: points.map((p) => ({
       x: p.x / SHEET_WIDTH,
-      y: (p.y - block.top - lift) / SHEET_WIDTH,
+      y: (toClosed(p.y) - anchor.top) / SHEET_WIDTH,
       pressure: p.pressure ?? null,
     })),
   };
 }
 
 /** A stored stroke back in sheet units, or null when its block isn't on the
- * sheet (an image that failed to load, a block that is gone). `shift` moves
- * a point down when something has opened above it -- an explanation panel
- * (it receives the block and the point's offset inside it). */
+ * sheet (an image that failed to load, a block that is gone). Each point is
+ * placed by the block it is over: it moves down with the panels opened
+ * above it, in its block or any before. Where a panel opens between two
+ * points the stroke is drawn in two pieces, one either side: ink never lies
+ * over a panel. */
 export function placeStroke(
   stroke: TextStroke,
   tops: ReadonlyMap<number, number>,
-  shift?: (blockIndex: number, yInBlock: number) => number,
-): { points: StrokePoint[]; width: number; color: string } | null {
-  const top = tops.get(stroke.block_index);
-  if (top === undefined) return null;
-  // The whole stroke moves together, by what its first point would: a
-  // stroke written across a split line must not tear in two.
-  const firstY = (stroke.points[0]?.y ?? 0) * SHEET_WIDTH;
-  const offset = shift ? shift(stroke.block_index, firstY) : 0;
-  return {
-    color: stroke.color,
-    width: stroke.width * SHEET_WIDTH,
-    points: stroke.points.map((p) => ({
-      x: p.x * SHEET_WIDTH,
-      y: top + offset + p.y * SHEET_WIDTH,
-      pressure: p.pressure ?? null,
-    })),
-  };
+  panels: OpenPanel[] = [],
+): { points: StrokePoint[]; pieces: StrokePoint[][]; width: number; color: string } | null {
+  if (!tops.has(stroke.block_index)) return null;
+  const closed = closedTops(tops, panels);
+  const closedSorted = sortedBlocks(closed);
+  const anchorTop = closed.get(stroke.block_index)!;
+  const pieces: StrokePoint[][] = [];
+  let lastOffset: number | null = null;
+  const points = stroke.points.map((p) => {
+    const y = anchorTop + p.y * SHEET_WIDTH;
+    const block = blockAtY(closedSorted, y)!;
+    const inBlock = y - block.top;
+    const openY = tops.get(block.index)! + inBlock + panelShift(panels, block.index, inBlock);
+    const point = { x: p.x * SHEET_WIDTH, y: openY, pressure: p.pressure ?? null };
+    const offset = openY - y;
+    if (offset !== lastOffset) pieces.push([]);
+    pieces[pieces.length - 1]!.push(point);
+    lastOffset = offset;
+    return point;
+  });
+  return { color: stroke.color, width: stroke.width * SHEET_WIDTH, points, pieces };
 }
 
 /** Whether an eraser of `radius` at (x, y) touches a stroke placed in

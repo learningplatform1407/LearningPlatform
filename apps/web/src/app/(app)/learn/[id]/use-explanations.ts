@@ -18,7 +18,7 @@ const NONE: Explanation[] = [];
 /**
  * The lesson's explanations (docs/architecture/explanations.md), and an
  * admin's ways of changing them. Everyone reads them; the server refuses
- * the writes to anyone but an admin, and lists orphaned ones to admins only.
+ * the writes to anyone but an admin.
  */
 export function useExplanations(documentId: string, enabled: boolean) {
   const queryClient = useQueryClient();
@@ -63,18 +63,6 @@ export function useExplanations(documentId: string, enabled: boolean) {
     await refresh();
   }
 
-  async function place(explanation: Explanation, blockIndex: number, charOffset: number) {
-    try {
-      await getBrowserApiClient().updateExplanation(documentId, explanation.id, {
-        block_index: blockIndex,
-        char_offset: charOffset,
-      });
-    } catch {
-      toast(t("lesson.explanations.saveFailed"));
-    }
-    await refresh();
-  }
-
   async function uploadImage(file: File): Promise<string | null> {
     try {
       const { storage_path, token } = await getBrowserApiClient().requestExplanationImageUploadUrl(
@@ -93,5 +81,5 @@ export function useExplanations(documentId: string, enabled: boolean) {
     }
   }
 
-  return { explanations: data ?? NONE, save, remove, place, uploadImage };
+  return { explanations: data ?? NONE, save, remove, uploadImage };
 }

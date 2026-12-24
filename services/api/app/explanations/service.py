@@ -59,13 +59,9 @@ def _check_images(document_id: uuid.UUID, body: str) -> None:
             raise ApiError(422, "invalid_image", "That image wasn't uploaded for this lesson")
 
 
-def list_explanations(
-    db: Session, document_id: uuid.UUID, include_orphaned: bool
-) -> list[LessonExplanation]:
+def list_explanations(db: Session, document_id: uuid.UUID) -> list[LessonExplanation]:
     _document_blocks(db, document_id)
     query = select(LessonExplanation).where(LessonExplanation.document_id == document_id)
-    if not include_orphaned:
-        query = query.where(LessonExplanation.orphaned.is_(False))
     query = query.order_by(
         LessonExplanation.block_index, LessonExplanation.char_offset, LessonExplanation.created_at
     )
@@ -115,7 +111,6 @@ def update_explanation(
         explanation.block_index = block_index
         explanation.char_offset = char_offset
         explanation.section_id = section_for_block(db, document_id, block_index)
-        explanation.orphaned = False
     if data.body is not None:
         _check_images(document_id, data.body)
         explanation.body = data.body
@@ -147,17 +142,15 @@ def create_image_upload_url(
 
 def follow_text_replace(db: Session, document_id: uuid.UUID, moved: dict[int, int]) -> None:
     """After a text replace (and the sections' refresh): each explanation
-    follows its paragraph to its new index, or is orphaned when the paragraph
-    changed or went away. Doesn't commit."""
+    follows its paragraph to its new index, and is deleted with it when the
+    paragraph went away. A rewritten paragraph is a new paragraph (blocks are
+    matched by their text), so its explanations go too. Doesn't commit."""
     for explanation in db.scalars(
         select(LessonExplanation).where(LessonExplanation.document_id == document_id)
     ):
-        if explanation.orphaned:
-            continue
         new_index = moved.get(explanation.block_index)
         if new_index is None:
-            explanation.orphaned = True
-            explanation.section_id = None
+            db.delete(explanation)
             continue
         explanation.block_index = new_index
         explanation.section_id = section_for_block(db, document_id, new_index)

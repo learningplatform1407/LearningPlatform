@@ -3,7 +3,9 @@ import { describe, expect, test } from "vitest";
 import {
   closedY,
   lineOfOffset,
+  panelBands,
   panelShift,
+  runsOffPanels,
   parseExplanation,
   splitOffsets,
   withImage,
@@ -93,5 +95,52 @@ describe("splitting a paragraph", () => {
   test("lineOfOffset finds the line holding a character", () => {
     expect(lineOfOffset(lines, 20)).toBe(1);
     expect(lineOfOffset([], 3)).toBeNull();
+  });
+});
+
+describe("panelBands", () => {
+  test("each open panel's place on the sheet, after the panels above it in its block", () => {
+    const panels = [
+      { blockIndex: 2, splitY: 48, height: 60 },
+      { blockIndex: 2, splitY: 24, height: 40 },
+      { blockIndex: 0, splitY: 24, height: 10 },
+    ];
+    expect(
+      panelBands(
+        panels,
+        new Map([
+          [0, 0],
+          [2, 200],
+        ]),
+      ),
+    ).toEqual([
+      { top: 200 + 48 + 40, bottom: 200 + 48 + 40 + 60 },
+      { top: 224, bottom: 264 },
+      { top: 24, bottom: 34 },
+    ]);
+  });
+
+  test("a panel whose block isn't measured has no band", () => {
+    expect(panelBands([{ blockIndex: 1, splitY: 24, height: 10 }], new Map())).toEqual([]);
+  });
+});
+
+describe("runsOffPanels", () => {
+  const bands = [{ top: 100, bottom: 150 }];
+
+  test("a pen kept off the panels is one run", () => {
+    const points = [{ y: 10 }, { y: 90 }];
+    expect(runsOffPanels(points, bands)).toEqual([points]);
+  });
+
+  test("going over a panel cuts the line in two, and nothing is drawn on the panel", () => {
+    expect(runsOffPanels([{ y: 90 }, { y: 120 }, { y: 140 }, { y: 160 }], bands)).toEqual([
+      [{ y: 90 }],
+      [{ y: 160 }],
+    ]);
+  });
+
+  test("a pen only on a panel draws nothing", () => {
+    expect(runsOffPanels([{ y: 110 }, { y: 120 }], bands)).toEqual([]);
   });
 });

@@ -40,7 +40,17 @@ top-left corner, in fractions of the sheet's width (`anchorStroke`,
 - A tiny difference in line breaks between two devices can't add up down
   the page.
 - A block that moves, because an image loaded or an explanation opened
-  above it, takes its strokes with it.
+  above it, takes its strokes with it. Each point follows the block it lies
+  over, so a stroke that runs on into the next block follows that block too.
+
+The pen and eraser work beside the sheet as well as on it, out to the
+window's edges, so a line may start in the margin:
+
+- **Web:** an inner frame is pulled out to both edges, as on the PDF.
+- **Phone:** the sheet's frame takes the side padding.
+
+Points there are stored just outside 0 to 1 across. A narrower screen may
+not show the whole of a stroke drawn far out in a wide window's margin.
 
 When an admin replaces the lesson's text, strokes on unchanged blocks are
 moved to their blocks' new indices with the same hash matching annotations

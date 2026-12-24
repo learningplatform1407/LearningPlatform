@@ -90,11 +90,6 @@ export const lesson: Messages["lesson"] = {
     imageFailed: "Imaginea nu a putut fi încărcată.",
     imageType: "Doar imagini JPEG, PNG și WebP.",
     saveFailed: "Explicația nu a putut fi salvată.",
-    unplacedTitle: "Explicații neplasate",
-    unplacedHint:
-      "Paragraful lor s-a schimbat când textul a fost înlocuit. Plasează fiecare din nou sub un rând sau șterge-o. Doar administratorii le văd.",
-    place: "Plasează",
-    placeHint: "Atinge rândul sub care trebuie să stea această explicație.",
   },
   toc: {
     title: "Cuprins",

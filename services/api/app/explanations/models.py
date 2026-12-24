@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Text, func
+from sqlalchemy import DateTime, ForeignKey, Integer, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -20,8 +20,7 @@ class LessonExplanation(Base):
     `section_id` is the section the paragraph is in, kept in step with the
     text (SET NULL, since sections are retired rather than deleted). When an
     admin replaces the text, an explanation on an unchanged paragraph follows
-    it; one whose paragraph changed or went away is `orphaned`: kept, shown
-    only to admins, until one of them places it again.
+    it; one whose paragraph changed or went away is deleted with it.
     """
 
     __tablename__ = "lesson_explanations"
@@ -38,7 +37,6 @@ class LessonExplanation(Base):
     # Paragraphs, **bold**, "- " bullets and ![](path) images, one per line
     # (parseExplanation in @lp/ui renders it on both apps).
     body: Mapped[str] = mapped_column(Text)
-    orphaned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("profiles.id", ondelete="SET NULL")
     )

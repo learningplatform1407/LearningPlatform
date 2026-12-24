@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { ApiClientError } from "@lp/api-client";
+import type { TextStroke } from "@lp/contracts";
 
 import { ToastProvider } from "@/components/toast";
 import { ThemeProvider } from "@/lib/theme";
@@ -883,6 +884,24 @@ describe("LecturePage", () => {
     expect(body.strokes[0].block_index).toBe(0);
     expect(body.strokes[0].points.length).toBeGreaterThanOrEqual(2);
     expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(1);
+  });
+
+  test("a line can start beside the text, in the margin", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    renderPage();
+    await screen.findByText(para("Hello world"));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Pen" }));
+
+    // The frame reaches past the sheet to the window's edges; jsdom puts the
+    // sheet at 0, so the margin to its left is negative x.
+    const frame = screen.getByTestId("text-ink-frame");
+    fireEvent.pointerDown(frame, { pointerId: 1, clientX: -30, clientY: 5, button: 0 });
+    fireEvent.pointerMove(frame, { pointerId: 1, clientX: 40, clientY: 8 });
+    fireEvent.pointerUp(frame, { pointerId: 1, clientX: 40, clientY: 8 });
+
+    await waitFor(() => expect(updateTextInk).toHaveBeenCalledTimes(1));
+    const [, body] = updateTextInk.mock.calls[0]!;
+    expect(body.strokes[0].points[0].x).toBeLessThan(0);
   });
 
   test("undo takes a stroke back off the Text sheet", async () => {
@@ -2384,7 +2403,6 @@ describe("explanations", () => {
       block_index: 0,
       char_offset: 6,
       body: "**Venodilation** lowers preload.\n- first point",
-      orphaned: false,
       created_at: "2026-01-01",
       updated_at: "2026-01-01",
       ...overrides,
@@ -2412,17 +2430,6 @@ describe("explanations", () => {
 
     await userEvent.setup().click(bulb);
     expect(screen.queryByRole("region", { name: "Explanation" })).not.toBeInTheDocument();
-  });
-
-  test("a learner never sees an orphaned one, nor the explanation tool", async () => {
-    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
-    listExplanations.mockResolvedValue([explanation({ orphaned: true })]);
-    renderPage();
-    await screen.findByText(para("Hello world"));
-
-    expect(screen.queryByRole("button", { name: "Explanation" })).toBeNull();
-    expect(screen.queryByText("Unplaced explanations")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add explanation" })).toBeNull();
   });
 
   test("an admin adds one under the line they click", async () => {
@@ -2470,23 +2477,72 @@ describe("explanations", () => {
     await waitFor(() => expect(deleteExplanation).toHaveBeenCalledWith("d1", "e1"));
   });
 
-  test("an admin places an orphaned one under a line again", async () => {
-    getMe.mockResolvedValue({ id: "a1", email: "a@example.com", role: "admin" });
+  test("a learner sees no explanation tool", async () => {
     getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
-    listExplanations.mockResolvedValue([explanation({ orphaned: true, body: "Lost one." })]);
+    renderPage();
+    await screen.findByText(para("Hello world"));
+    expect(screen.queryByRole("button", { name: "Add explanation" })).toBeNull();
+  });
+
+  // jsdom lays nothing out: every letter is on line 0 at the top, so the
+  // panel under that line hangs at 24 and is 12 high (its margins).
+  async function openPanelWithPen() {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    listExplanations.mockResolvedValue([explanation()]);
     renderPage();
     const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Explanation" }));
+    await user.click(screen.getByRole("button", { name: "Pen" }));
+    return screen.getByRole("region", { name: "Explanation" });
+  }
 
-    const unplaced = await screen.findByRole("region", { name: "Unplaced explanations" });
-    expect(within(unplaced).getByText("Lost one.")).toBeInTheDocument();
-    await user.click(within(unplaced).getByRole("button", { name: "Place" }));
-    fireEvent.pointerDown(letterOf("Hello", "first"), { button: 0, pointerId: 1 });
+  test("nothing is drawn on an open explanation", async () => {
+    const panel = await openPanelWithPen();
+    fireEvent.pointerDown(panel, { pointerId: 1, clientX: 10, clientY: 30, button: 0 });
+    fireEvent.pointerMove(panel, { pointerId: 1, clientX: 40, clientY: 32 });
+    fireEvent.pointerUp(panel, { pointerId: 1, clientX: 40, clientY: 32 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(updateTextInk).not.toHaveBeenCalled();
+  });
 
-    await waitFor(() =>
-      expect(updateExplanation).toHaveBeenCalledWith("d1", "e1", {
-        block_index: 0,
-        char_offset: 0,
-      }),
-    );
+  test("a line drawn across an open explanation keeps only the pieces off it", async () => {
+    const panel = await openPanelWithPen();
+    const sheet = panel.closest("article")!;
+    fireEvent.pointerDown(sheet, { pointerId: 1, clientX: 10, clientY: 10, button: 0 });
+    fireEvent.pointerMove(sheet, { pointerId: 1, clientX: 12, clientY: 30 });
+    fireEvent.pointerMove(sheet, { pointerId: 1, clientX: 14, clientY: 50 });
+    fireEvent.pointerUp(sheet, { pointerId: 1, clientX: 14, clientY: 50 });
+
+    await waitFor(() => expect(updateTextInk).toHaveBeenCalledTimes(1));
+    const [, body] = updateTextInk.mock.calls[0]!;
+    // Above the panel, and below it -- stored as if the panel were closed.
+    expect(
+      body.strokes.map((stroke: TextStroke) => stroke.points.map((p) => Math.round(p.y * 420))),
+    ).toEqual([[10], [50 - 12]]);
+  });
+
+  test("a stroke across a line whose explanation opens is drawn either side of it", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    listExplanations.mockResolvedValue([explanation()]);
+    getTextInk.mockResolvedValue({
+      strokes: [
+        {
+          block_index: 0,
+          color: "#1E7FE0",
+          width: 0.005,
+          points: [
+            { x: 0.1, y: 0, pressure: null },
+            { x: 0.1, y: 0.1, pressure: null },
+          ],
+        },
+      ],
+    });
+    renderPage();
+    const bulb = await screen.findByRole("button", { name: "Explanation" });
+    const sheet = bulb.closest("article")!;
+    await waitFor(() => expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(1));
+
+    await userEvent.setup().click(bulb);
+    expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(2);
   });
 });

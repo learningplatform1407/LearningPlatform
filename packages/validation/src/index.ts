@@ -701,8 +701,8 @@ export const lessonTextInkSchema = z.object({
 
 /** An admin's explanation under a line of a lesson's text: it opens under
  * the line holding character `char_offset` of paragraph `block_index`.
- * `orphaned` ones lost their paragraph to a text replace and are listed to
- * admins only. The body is paragraphs, **bold**, "- " bullets and
+ * It is deleted with its paragraph when a text replace removes that. The
+ * body is paragraphs, **bold**, "- " bullets and
  * ![](path) image lines (parseExplanation in @lp/ui). */
 export const explanationSchema = z.object({
   id: z.string(),
@@ -711,7 +711,6 @@ export const explanationSchema = z.object({
   block_index: z.number().int(),
   char_offset: z.number().int(),
   body: z.string(),
-  orphaned: z.boolean(),
   created_at: z.string(),
   updated_at: z.string(),
 });
