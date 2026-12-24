@@ -71,12 +71,19 @@ describe("anchoring and placing round-trip", () => {
     expect(placed.points[0]!.y).toBeCloseTo(170);
   });
 
-  test("a shift moves the whole stroke by what its first point gets", () => {
+  test("a shift moves every point by what the panels above it push it", () => {
     const stroke = anchorStroke(points, 2, "#000", BLOCKS)!;
     const placed = placeStroke(stroke, new Map([[1, 100]]), (block, y) =>
       block === 1 && y > 20 ? 50 : 0,
     )!;
     expect(placed.points.map((p) => Math.round(p.y))).toEqual([180, 310]);
+    expect(placed.pieces).toHaveLength(1);
+  });
+
+  test("a stroke across a line with a panel open under it is drawn in two pieces", () => {
+    const stroke = anchorStroke(points, 2, "#000", BLOCKS)!;
+    const placed = placeStroke(stroke, new Map([[1, 100]]), (_block, y) => (y > 100 ? 50 : 0))!;
+    expect(placed.pieces.map((piece) => piece.map((p) => Math.round(p.y)))).toEqual([[130], [310]]);
   });
 
   test("drawn with a panel open above it, a stroke is stored as if it were closed", () => {

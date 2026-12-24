@@ -2352,7 +2352,6 @@ describe("explanations", () => {
       block_index: 0,
       char_offset: 6,
       body: "**Venodilation** lowers preload.",
-      orphaned: false,
       created_at: "2026-01-01",
       updated_at: "2026-01-01",
       ...overrides,
@@ -2390,18 +2389,6 @@ describe("explanations", () => {
     await waitFor(() => expect(screen.queryByTestId("explanation-panel-0:6")).toBeNull());
   });
 
-  test("a learner sees neither orphaned ones nor the explanation tool", async () => {
-    mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
-    mockListExplanations.mockResolvedValue([explanation({ orphaned: true })]);
-    renderScreen();
-    await screen.findByTestId("paragraph-text-0");
-    layOut("Hello world");
-
-    expect(screen.queryByTestId("bulb-0:6")).toBeNull();
-    expect(screen.queryByText("Unplaced explanations")).toBeNull();
-    expect(screen.queryByLabelText("Add explanation")).toBeNull();
-  });
-
   test("an admin adds one under the line they tap", async () => {
     mockGetMe.mockResolvedValue({ id: "a1", email: "a@example.com", role: "admin" });
     mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
@@ -2429,24 +2416,61 @@ describe("explanations", () => {
     );
   });
 
-  test("an admin places an orphaned one under a line again", async () => {
-    mockGetMe.mockResolvedValue({ id: "a1", email: "a@example.com", role: "admin" });
+  test("a learner sees no explanation tool", async () => {
     mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
-    mockListExplanations.mockResolvedValue([explanation({ orphaned: true, body: "Lost one." })]);
     renderScreen();
-    expect(await screen.findByText("Lost one.")).toBeTruthy();
+    await screen.findByTestId("paragraph-text-0");
+    expect(screen.queryByLabelText("Add explanation")).toBeNull();
+  });
+
+  /** Opens the explanation under line 6 and gives its panel a height. */
+  async function openPanel(heightInSheetUnits: number) {
+    mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    mockListExplanations.mockResolvedValue([explanation()]);
+    renderScreen();
+    await screen.findByTestId("paragraph-text-0");
     layOut("Hello world");
-
-    fireEvent.press(screen.getByLabelText("Place"));
-    fireEvent.press(screen.getByTestId("paragraph-0"), {
-      nativeEvent: { locationX: 5, locationY: 10 },
+    fireEvent.press(await screen.findByTestId("bulb-0:6"));
+    const scale = screen.getByTestId("text-sheet").props.style.width / 420;
+    fireEvent(await screen.findByTestId("explanation-panel-0:6"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: heightInSheetUnits * scale } },
     });
+    return scale;
+  }
 
-    await waitFor(() =>
-      expect(mockUpdateExplanation).toHaveBeenCalledWith("d1", "e1", {
-        block_index: 0,
-        char_offset: 0,
-      }),
-    );
+  test("an open explanation stays open while a tool is in hand", async () => {
+    await openPanel(60);
+    fireEvent.press(screen.getByLabelText("Pen"));
+    expect(screen.getByTestId("explanation-panel-0:6")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Highlight — yellow"));
+    expect(screen.getByTestId("explanation-panel-0:6")).toBeTruthy();
+  });
+
+  test("a line drawn across an open explanation keeps only the pieces off it", async () => {
+    // The panel hangs under line 6 (at 7 × 24 = 168) and, with its margins,
+    // is 72 high: 168 to 240 on the sheet.
+    const scale = await openPanel(60);
+    fireEvent.press(screen.getByLabelText("Pen"));
+    const surface = screen.getByTestId("text-ink-surface");
+    const at = (y: number) => ({
+      locationX: 20 * scale,
+      locationY: y * scale,
+      pageX: 20 * scale,
+      pageY: y * scale,
+      touches: [{}],
+    });
+    fireEvent(surface, "responderGrant", { nativeEvent: at(100) });
+    fireEvent(surface, "responderMove", { nativeEvent: at(200) });
+    fireEvent(surface, "responderMove", { nativeEvent: at(260) });
+    fireEvent(surface, "responderRelease", { nativeEvent: at(260) });
+
+    await waitFor(() => expect(mockUpdateTextInk).toHaveBeenCalledTimes(1));
+    const [, body] = mockUpdateTextInk.mock.calls[0]!;
+    // Above the panel, and below it -- stored as if the panel were closed.
+    expect(
+      body.strokes.map((stroke: { points: { y: number }[] }) =>
+        stroke.points.map((p) => Math.round(p.y * 420)),
+      ),
+    ).toEqual([[100], [260 - 72]]);
   });
 });

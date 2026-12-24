@@ -784,7 +784,15 @@ function MarkableParagraph({
   const sheet = useSheetScale();
   const reportLines = useReportLines(blockIndex);
   const lines = useRef<TextLine[]>([]);
+  // Cut under some lines for open explanation panels, which stay open while
+  // a tool is in hand (the ink under them is placed with them open). Each
+  // part is laid out and measured on its own.
+  const split = useSheetParagraph(blockIndex)?.split ?? null;
+  const partStarts = [0, ...(split?.cuts ?? [])];
+  const partLines = useRef<TextLine[][]>([]);
+  const partFrames = useRef<{ y: number; height: number }[]>([]);
   const gesture = useRef<{
+    part: number;
     x: number;
     y: number;
     pageX: number;
@@ -799,10 +807,26 @@ function MarkableParagraph({
     return { start: Math.min(a.start, b.start), end: Math.max(a.end, b.end) };
   }
 
+  /** The letter at a point in part `part`'s own coordinates; null on a
+   * panel, which can't be marked. */
+  function letterAt(part: number, x: number, y: number): LetterSpan | null {
+    if (!split) return letterAtPoint(lines.current, x, y);
+    const frames = partFrames.current;
+    const at = (frames[part]?.y ?? 0) + y;
+    for (let j = 0; j < partStarts.length; j += 1) {
+      const frame = frames[j];
+      if (!frame || at < frame.y || at >= frame.y + frame.height) continue;
+      const letter = letterAtPoint(partLines.current[j] ?? [], x, at - frame.y);
+      const offset = partStarts[j]!;
+      return letter && { start: letter.start + offset, end: letter.end + offset };
+    }
+    return null;
+  }
+
   function begin() {
     const g = gesture.current;
     if (!g) return;
-    const letter = letterAtPoint(lines.current, g.x, g.y);
+    const letter = letterAt(g.part, g.x, g.y);
     if (!letter) return;
     g.anchor = letter;
     g.current = letter;
@@ -835,7 +859,7 @@ function MarkableParagraph({
   );
   // Cut wherever a mark or the drag preview starts or stops, and paint each
   // piece by what covers it.
-  const cuts = new Set([0, text.length]);
+  const cuts = new Set([0, text.length, ...(split?.cuts ?? [])]);
   for (const mark of marks) {
     cuts.add(Math.min(text.length, mark.start_offset!));
     cuts.add(Math.min(text.length, mark.end_offset!));
@@ -871,54 +895,88 @@ function MarkableParagraph({
     );
   });
 
+  // Which part of a cut paragraph each piece goes in.
+  const pieceParts = points
+    .slice(0, -1)
+    .map((from) => partStarts.filter((cut) => cut <= from).length - 1);
+
+  const textStyle = [styles.paragraph, sheet !== null && styles.sheetText, body];
+  // Uncut, one part. Cut for explanation panels: its parts, each its own
+  // touch target, with the panels between them. A cut paragraph doesn't
+  // report its lines again: the closed ones the sheet already has are where
+  // its ink is measured from.
   return (
-    <View
-      testID={`markable-paragraph-${blockIndex}`}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(event) => {
-        const { locationX, locationY, pageX, pageY } = event.nativeEvent;
-        gesture.current = {
-          x: locationX,
-          y: locationY,
-          pageX,
-          pageY,
-          timer: setTimeout(begin, MARK_HOLD_MS),
-          anchor: null,
-          current: null,
-        };
-      }}
-      onResponderMove={(event) => {
-        const g = gesture.current;
-        if (!g) return;
-        // Moves arrive relative to whatever is under the finger, so the
-        // point is tracked from where the press started instead.
-        const x = g.x + (event.nativeEvent.pageX - g.pageX);
-        const y = g.y + (event.nativeEvent.pageY - g.pageY);
-        if (!g.anchor) {
-          // Moving before the hold is up: a scroll, not a mark.
-          if (Math.hypot(x - g.x, y - g.y) > MARK_SLOP) clearTimeout(g.timer);
-          return;
-        }
-        const letter = letterAtPoint(lines.current, x, y);
-        if (!letter || letter.start === g.current?.start) return;
-        g.current = letter;
-        setPreview(span(g.anchor, letter));
-      }}
-      // Once a mark is under way, the scroll view may not take the touch.
-      onResponderTerminationRequest={() => !gesture.current?.anchor}
-      onResponderRelease={() => finish(true)}
-      onResponderTerminate={() => finish(false)}
-    >
-      <Text
-        testID={`markable-text-${blockIndex}`}
-        style={[styles.paragraph, sheet !== null && styles.sheetText, body]}
-        onTextLayout={(event) => {
-          lines.current = event.nativeEvent.lines;
-          reportLines?.(event.nativeEvent.lines);
-        }}
-      >
-        {pieces}
-      </Text>
+    <View>
+      {partStarts.map((_start, part) => (
+        <View
+          key={part}
+          onLayout={(event) => {
+            const height = partFrames.current[part]?.height ?? 0;
+            partFrames.current[part] = { y: event.nativeEvent.layout.y, height };
+          }}
+        >
+          <View
+            testID={
+              part === 0
+                ? `markable-paragraph-${blockIndex}`
+                : `markable-paragraph-${blockIndex}-part-${part}`
+            }
+            onLayout={(event) => {
+              const y = partFrames.current[part]?.y ?? 0;
+              partFrames.current[part] = { y, height: event.nativeEvent.layout.height };
+            }}
+            onStartShouldSetResponder={() => true}
+            onResponderGrant={(event) => {
+              const { locationX, locationY, pageX, pageY } = event.nativeEvent;
+              gesture.current = {
+                part,
+                x: locationX,
+                y: locationY,
+                pageX,
+                pageY,
+                timer: setTimeout(begin, MARK_HOLD_MS),
+                anchor: null,
+                current: null,
+              };
+            }}
+            onResponderMove={(event) => {
+              const g = gesture.current;
+              if (!g) return;
+              // Moves arrive relative to whatever is under the finger, so the
+              // point is tracked from where the press started instead.
+              const x = g.x + (event.nativeEvent.pageX - g.pageX);
+              const y = g.y + (event.nativeEvent.pageY - g.pageY);
+              if (!g.anchor) {
+                // Moving before the hold is up: a scroll, not a mark.
+                if (Math.hypot(x - g.x, y - g.y) > MARK_SLOP) clearTimeout(g.timer);
+                return;
+              }
+              const letter = letterAt(g.part, x, y);
+              if (!letter || letter.start === g.current?.start) return;
+              g.current = letter;
+              setPreview(span(g.anchor, letter));
+            }}
+            // Once a mark is under way, the scroll view may not take the touch.
+            onResponderTerminationRequest={() => !gesture.current?.anchor}
+            onResponderRelease={() => finish(true)}
+            onResponderTerminate={() => finish(false)}
+          >
+            <Text
+              testID={part === 0 ? `markable-text-${blockIndex}` : undefined}
+              style={[textStyle, split !== null && styles.paragraphPart]}
+              onTextLayout={(event) => {
+                partLines.current[part] = event.nativeEvent.lines;
+                if (split) return;
+                lines.current = event.nativeEvent.lines;
+                reportLines?.(event.nativeEvent.lines);
+              }}
+            >
+              {split ? pieces.filter((_piece, k) => pieceParts[k] === part) : pieces}
+            </Text>
+          </View>
+          {split?.panels[part]}
+        </View>
+      ))}
     </View>
   );
 }
@@ -2662,9 +2720,6 @@ export default function LectureScreen() {
                       return ok;
                     }}
                     onDeleteExplanation={(e) => void explanations.remove(e)}
-                    onPlaceExplanation={(e, block, offset) =>
-                      void explanations.place(e, block, offset)
-                    }
                     onPickImage={explanations.pickImage}
                   >
                     {renderSheetBlocks(version.extracted_content.blocks)}

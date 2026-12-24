@@ -69,18 +69,6 @@ export function useExplanations(documentId: string, enabled: boolean) {
     await refresh();
   }
 
-  async function place(explanation: Explanation, blockIndex: number, charOffset: number) {
-    try {
-      await getApiClient().updateExplanation(documentId, explanation.id, {
-        block_index: blockIndex,
-        char_offset: charOffset,
-      });
-    } catch {
-      failed();
-    }
-    await refresh();
-  }
-
   /** Picks an image from the library and uploads it; its storage path. */
   async function pickImage(): Promise<string | null> {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -112,7 +100,7 @@ export function useExplanations(documentId: string, enabled: boolean) {
     }
   }
 
-  return { explanations: data ?? NONE, save, remove, place, pickImage };
+  return { explanations: data ?? NONE, save, remove, pickImage };
 }
 
 function ExplanationImage({ path }: { path: string }) {

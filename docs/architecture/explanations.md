@@ -4,7 +4,8 @@ An admin can hang an explanation under any line of a lesson's Text view. A
 💡 bulb in the sheet's right gutter (`SHEET_GUTTER`, see
 [`text-sheet.md`](./text-sheet.md)) marks the line. Tapping it opens the
 explanation in a darker, recessed panel under that line. Everyone can read
-explanations, and only admins write them.
+explanations, and only admins write them. A panel only shows its content:
+nobody draws, marks or edits on it.
 
 ## Data
 
@@ -20,7 +21,7 @@ The `lesson_explanations` table (migration `d7e2b4c9a1f3`, module
 - `body`: markdown-lite text. It allows paragraphs, `**bold**`, `- ` bullets
   and `![](storage path)` images on their own line. `parseExplanation` in
   `@lp/ui` reads it for both apps.
-- `orphaned`, `created_by`, `updated_by`.
+- `created_by`, `updated_by`.
 
 Images go in the private `documents` bucket under
 `explanations/{document_id}/`:
@@ -34,13 +35,13 @@ Images go in the private `documents` bucket under
 
 ## API
 
-| Method | Path                                               | Who                                     |
-| ------ | -------------------------------------------------- | --------------------------------------- |
-| GET    | `/v1/documents/{id}/explanations`                  | everyone; orphaned ones only for admins |
-| POST   | `/v1/documents/{id}/explanations`                  | admin                                   |
-| PATCH  | `/v1/documents/{id}/explanations/{eid}`            | admin (moving one clears `orphaned`)    |
-| DELETE | `/v1/documents/{id}/explanations/{eid}`            | admin                                   |
-| POST   | `/v1/documents/{id}/explanations/image-upload-url` | admin                                   |
+| Method | Path                                               | Who                                    |
+| ------ | -------------------------------------------------- | -------------------------------------- |
+| GET    | `/v1/documents/{id}/explanations`                  | everyone                               |
+| POST   | `/v1/documents/{id}/explanations`                  | admin                                  |
+| PATCH  | `/v1/documents/{id}/explanations/{eid}`            | admin (sending `block_index` moves it) |
+| DELETE | `/v1/documents/{id}/explanations/{eid}`            | admin                                  |
+| POST   | `/v1/documents/{id}/explanations/image-upload-url` | admin                                  |
 
 An anchor must point at a paragraph and stay within its text. Otherwise the
 API returns 422 with the code `invalid_anchor`.
@@ -50,13 +51,13 @@ API returns 422 with the code `invalid_anchor`.
 `replace_lecture_text` matches the old blocks to the new ones by their text,
 the same match it already uses for annotations and ink.
 
-- An explanation on a paragraph that is unchanged is re-pointed to that
-  paragraph's new place.
-- One whose paragraph is gone or changed is **not deleted**. It is marked
-  `orphaned` and shows only to admins, in an "Unplaced explanations" list
-  after the sheet.
-- To place an orphaned explanation again, the admin presses **Place** and
-  then taps a line.
+- An explanation on an unchanged paragraph follows it to its new place.
+- One whose paragraph was removed is **deleted with it**. A rewritten
+  paragraph counts as removed, because blocks are matched by their text. So
+  editing a paragraph's wording also drops its explanations.
+
+Migration `e5b1c7d3a9f2` drops the earlier `orphaned` flag. It deletes any
+rows that were still orphaned.
 
 ## Opening a panel without moving the words
 
@@ -74,6 +75,18 @@ Ink is always stored as though every panel were closed (`OpenPanel`,
   panels above its first point.
 - A stroke drawn while panels are open is converted back to the closed
   layout before it is saved.
+
+Nothing is drawn on a panel:
+
+- **The pen.** A pen line taken across an open panel is saved as the pieces
+  off it (`runsOffPanels`, with the bands from `panelBands`). A line can't
+  start on a panel.
+- **Strokes already drawn.** A stroke that crosses a line whose panel opens
+  is drawn in two pieces, one on each side of the panel (`placeStroke`'s
+  `pieces`).
+- **Stacking.** On the web, the panel also sits above the ink layer.
+- **The phone.** Panels stay open while a tool is in hand, so the ink around
+  them stays put.
 
 Which panels are open is kept only while the page is open.
 

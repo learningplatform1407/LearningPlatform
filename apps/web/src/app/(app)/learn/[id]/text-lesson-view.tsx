@@ -24,6 +24,8 @@ import {
   anchorStroke,
   closedY,
   lineOfOffset,
+  panelBands,
+  runsOffPanels,
   panelShift,
   splitOffsets,
   SHEET_TEXT_WIDTH,
@@ -48,7 +50,7 @@ import { NoteIcon } from "@/components/icons";
 import { spliceAnnotations } from "@/lib/text-offset";
 import { useI18n } from "@/lib/i18n";
 
-import { ExplanationBody, ExplanationPanel, type ExplanationDraft } from "./explanation-panel";
+import { ExplanationPanel, type ExplanationDraft } from "./explanation-panel";
 import { ExtractedImage } from "./extracted-image";
 import { strokePath } from "./pdf-geometry";
 import { letterRanges, type BlockRange, type LessonTool, type LetterRange } from "./lesson-tools";
@@ -120,7 +122,6 @@ export function TextLessonView({
   isAdmin = false,
   onSaveExplanation,
   onDeleteExplanation,
-  onPlaceExplanation,
   onUploadExplanationImage,
 }: {
   blocks: ExtractedBlock[];
@@ -147,14 +148,12 @@ export function TextLessonView({
   /** A finished drag (or tap) with a marking tool, split per block. */
   onMark: (ranges: BlockRange[]) => void;
   onOpenNote: (annotationId: string) => void;
-  /** The lesson's explanations (orphaned ones too, for an admin). */
+  /** The lesson's explanations. */
   explanations?: Explanation[];
   isAdmin?: boolean;
   /** Creates (no id) or edits an explanation; whether it saved. */
   onSaveExplanation?: (draft: ExplanationDraft) => Promise<boolean>;
   onDeleteExplanation?: (explanation: Explanation) => void;
-  /** Puts an orphaned explanation under a line again. */
-  onPlaceExplanation?: (explanation: Explanation, blockIndex: number, charOffset: number) => void;
   onUploadExplanationImage?: (file: File) => Promise<string | null>;
 }) {
   const { t } = useI18n();
@@ -181,11 +180,9 @@ export function TextLessonView({
   const letterElements = useRef<HTMLElement[]>([]);
   const painted = useRef<[number, number] | null>(null);
   const marking = tool !== null && tool.kind !== "pen" && tool.kind !== "explain";
-  // Explanations open in this visit (not remembered), the editor, and the
-  // orphan an admin is placing again.
+  // Explanations open in this visit (not remembered), and the editor.
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<ExplanationDraft | null>(null);
-  const [placing, setPlacing] = useState<Explanation | null>(null);
   // Each paragraph's lines (character ranges, and where they sit) and each
   // open panel's height, measured from the layout.
   const [lines, setLines] = useState<ReadonlyMap<number, SheetLine[]>>(new Map());
@@ -242,8 +239,7 @@ export function TextLessonView({
   }, [blocks, annotations, openIds, editing, explanations]);
 
   // Which explanations are visible, and on which line of their paragraph.
-  const placedExplanations = useMemo(() => explanations.filter((e) => !e.orphaned), [explanations]);
-  const orphans = isAdmin ? explanations.filter((e) => e.orphaned) : NO_EXPLANATIONS;
+  const placedExplanations = explanations;
   const lineOf = (blockIndex: number, offset: number) =>
     lineOfOffset(lines.get(blockIndex) ?? [], offset) ?? 0;
 
@@ -355,6 +351,8 @@ export function TextLessonView({
     () => new Map(blockTops.map((block) => [block.index, block.top])),
     [blockTops],
   );
+  // Where the open panels lie: the pen draws nothing on them.
+  const bands = panelBands(openPanels, topsByIndex);
   const shownStrokes = erasing ?? strokes;
   const placed = useMemo(
     () =>
@@ -381,7 +379,9 @@ export function TextLessonView({
     const radius = SHEET_ERASER_RADIUS * PEN_SIZE_SCALE[size];
     const next = base.filter((stroke) => {
       const at = placeStroke(stroke, topsByIndex, shift);
-      return !at || !sheetStrokeHit(at.points, at.width, point.x, point.y, radius);
+      return (
+        !at || !at.pieces.some((piece) => sheetStrokeHit(piece, at.width, point.x, point.y, radius))
+      );
     });
     return next.length === base.length ? base : next;
   }
@@ -431,14 +431,12 @@ export function TextLessonView({
     setErasing(null);
     if (current.kind === "pen") {
       if (tool?.kind !== "pen") return;
-      const stroke = anchorStroke(
-        current.points,
-        current.width,
-        pageColors.pens[tool.color],
-        blockTops,
-        close,
-      );
-      if (stroke) onStrokes?.([...strokes, stroke], strokes);
+      // A line taken across an explanation is kept as the pieces off it.
+      const color = pageColors.pens[tool.color];
+      const added = runsOffPanels(current.points, bands)
+        .map((run) => anchorStroke(run, current.width, color, blockTops, close))
+        .filter((stroke) => stroke !== null);
+      if (added.length) onStrokes?.([...strokes, ...added], strokes);
     } else if (current.kept.length !== strokes.length) {
       onStrokes?.(current.kept, strokes);
     }
@@ -495,19 +493,13 @@ export function TextLessonView({
 
   function handlePointerDown(event: ReactPointerEvent<HTMLElement>) {
     if (event.button > 0) return;
-    // An admin choosing a line: for a new explanation, or to place an
-    // orphaned one again. The explanation hangs off the letter clicked.
-    if (placing || tool?.kind === "explain") {
+    // An admin choosing a line for a new explanation. It hangs off the
+    // letter clicked.
+    if (tool?.kind === "explain") {
       const letter = letterFromElement(event.target as Element);
       if (!letter) return;
       event.preventDefault();
-      if (placing) {
-        onPlaceExplanation?.(placing, letter.block, letter.start);
-        setOpenIds((ids) => new Set(ids).add(placing.id));
-        setPlacing(null);
-      } else {
-        setEditing({ block_index: letter.block, char_offset: letter.start, body: "" });
-      }
+      setEditing({ block_index: letter.block, char_offset: letter.start, body: "" });
       return;
     }
     if (inkTool) {
@@ -635,69 +627,36 @@ export function TextLessonView({
             height={Math.max(sheetHeight, 1)}
             className="pointer-events-none absolute top-0 left-0 overflow-visible"
           >
-            {placed.map((stroke, i) => (
-              <path
-                key={i}
-                data-stroke=""
-                d={strokePath(stroke.points)}
-                fill="none"
-                stroke={stroke.color}
-                strokeWidth={stroke.width}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            ))}
-            {draft && tool?.kind === "pen" && (
-              <path
-                d={strokePath(draft.points)}
-                fill="none"
-                stroke={pageColors.pens[tool.color]}
-                strokeWidth={draft.width}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+            {placed.flatMap((stroke, i) =>
+              stroke.pieces.map((piece, j) => (
+                <path
+                  key={`${i}:${j}`}
+                  data-stroke=""
+                  d={strokePath(piece)}
+                  fill="none"
+                  stroke={stroke.color}
+                  strokeWidth={stroke.width}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )),
             )}
+            {draft &&
+              tool?.kind === "pen" &&
+              runsOffPanels(draft.points, bands).map((run, j) => (
+                <path
+                  key={j}
+                  d={strokePath(run)}
+                  fill="none"
+                  stroke={pageColors.pens[tool.color]}
+                  strokeWidth={draft.width}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ))}
           </svg>
         </article>
       </div>
-      {orphans.length > 0 && (
-        <section
-          aria-label={t("lesson.explanations.unplacedTitle")}
-          className="mx-auto mt-lg flex flex-col gap-sm rounded-md border border-dashed border-border p-md"
-          style={{ maxWidth: SHEET_WIDTH * scale }}
-        >
-          <h3 className="m-0 text-sm font-extrabold">{t("lesson.explanations.unplacedTitle")}</h3>
-          <p className="m-0 text-xs text-muted-foreground">
-            {placing ? t("lesson.explanations.placeHint") : t("lesson.explanations.unplacedHint")}
-          </p>
-          {orphans.map((orphan) => (
-            <div key={orphan.id} className="rounded-md bg-recessed p-sm text-sm">
-              <ExplanationBody body={orphan.body} />
-              <div className="mt-xs flex gap-sm text-xs font-bold">
-                <button
-                  type="button"
-                  aria-pressed={placing?.id === orphan.id}
-                  onClick={() => setPlacing(placing?.id === orphan.id ? null : orphan)}
-                  className="underline"
-                >
-                  {t("lesson.explanations.place")}
-                </button>
-                <button
-                  type="button"
-                  className="text-danger underline"
-                  onClick={() => {
-                    if (window.confirm(t("lesson.explanations.deleteConfirm"))) {
-                      onDeleteExplanation?.(orphan);
-                    }
-                  }}
-                >
-                  {t("lesson.explanations.delete")}
-                </button>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
     </div>
   );
 

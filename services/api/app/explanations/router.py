@@ -21,8 +21,6 @@ from app.explanations.service import (
     list_explanations,
     update_explanation,
 )
-from app.users.constants import Role
-from app.users.service import get_or_create_profile
 
 router = APIRouter(prefix="/v1/documents/{document_id}/explanations", tags=["explanations"])
 
@@ -30,16 +28,10 @@ router = APIRouter(prefix="/v1/documents/{document_id}/explanations", tags=["exp
 @router.get("", response_model=list[ExplanationResponse])
 def read_explanations(
     document_id: UUID,
-    user: AuthenticatedUser = Depends(get_current_user),
+    _user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ExplanationResponse]:
-    # Orphaned explanations wait for an admin to place them again; a learner
-    # has nowhere to see them.
-    is_admin = get_or_create_profile(db, user).role == Role.ADMIN
-    return [
-        ExplanationResponse.model_validate(e)
-        for e in list_explanations(db, document_id, include_orphaned=is_admin)
-    ]
+    return [ExplanationResponse.model_validate(e) for e in list_explanations(db, document_id)]
 
 
 # Before /{explanation_id}, so "image-upload-url" isn't read as an id.

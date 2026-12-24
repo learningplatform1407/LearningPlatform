@@ -118,22 +118,24 @@ export function placeStroke(
   stroke: TextStroke,
   tops: ReadonlyMap<number, number>,
   shift?: (blockIndex: number, yInBlock: number) => number,
-): { points: StrokePoint[]; width: number; color: string } | null {
+): { points: StrokePoint[]; pieces: StrokePoint[][]; width: number; color: string } | null {
   const top = tops.get(stroke.block_index);
   if (top === undefined) return null;
-  // The whole stroke moves together, by what its first point would: a
-  // stroke written across a split line must not tear in two.
-  const firstY = (stroke.points[0]?.y ?? 0) * SHEET_WIDTH;
-  const offset = shift ? shift(stroke.block_index, firstY) : 0;
-  return {
-    color: stroke.color,
-    width: stroke.width * SHEET_WIDTH,
-    points: stroke.points.map((p) => ({
-      x: p.x * SHEET_WIDTH,
-      y: top + offset + p.y * SHEET_WIDTH,
-      pressure: p.pressure ?? null,
-    })),
-  };
+  // Each point moves by what the explanation panels above it push it. A
+  // stroke written across a line that now has a panel open under it is
+  // drawn in two pieces, one either side: ink never lies over a panel.
+  const pieces: StrokePoint[][] = [];
+  let lastOffset: number | null = null;
+  const points = stroke.points.map((p) => {
+    const y = p.y * SHEET_WIDTH;
+    const offset = shift ? shift(stroke.block_index, y) : 0;
+    const point = { x: p.x * SHEET_WIDTH, y: top + offset + y, pressure: p.pressure ?? null };
+    if (offset !== lastOffset) pieces.push([]);
+    pieces[pieces.length - 1]!.push(point);
+    lastOffset = offset;
+    return point;
+  });
+  return { color: stroke.color, width: stroke.width * SHEET_WIDTH, points, pieces };
 }
 
 /** Whether an eraser of `radius` at (x, y) touches a stroke placed in

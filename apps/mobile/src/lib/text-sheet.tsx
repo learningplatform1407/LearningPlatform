@@ -3,6 +3,8 @@ import {
   anchorStroke,
   closedY,
   lineOfOffset,
+  panelBands,
+  runsOffPanels,
   panelShift,
   SHEET_TEXT_WIDTH,
   splitOffsets,
@@ -30,13 +32,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Alert, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
+import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
 
 import { getApiClient } from "@/lib/api-client";
-import { ExplanationBody, ExplanationPanel, type ExplanationDraft } from "@/lib/explanations";
+import { ExplanationPanel, type ExplanationDraft } from "@/lib/explanations";
 import { useI18n } from "@/lib/i18n";
 import { letterAtPoint, type TextLine } from "@/lib/text-letters";
-import { fontWeights } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
 
 /**
@@ -183,7 +184,6 @@ export function TextSheet({
   explainTool = false,
   onSaveExplanation,
   onDeleteExplanation,
-  onPlaceExplanation,
   onPickImage,
   children,
 }: {
@@ -195,14 +195,13 @@ export function TextSheet({
   onStrokes: (next: TextStroke[], before: TextStroke[]) => void;
   /** An eraser pass crossed these letters of a paragraph. */
   onEraseLetters?: (blockIndex: number, start: number, end: number) => void;
-  /** The lesson's explanations (orphaned ones too, for an admin). */
+  /** The lesson's explanations. */
   explanations?: Explanation[];
   isAdmin?: boolean;
   /** The admin's explanation tool is in hand: a tap on a letter adds one. */
   explainTool?: boolean;
   onSaveExplanation?: (draft: ExplanationDraft) => Promise<boolean>;
   onDeleteExplanation?: (explanation: Explanation) => void;
-  onPlaceExplanation?: (explanation: Explanation, blockIndex: number, charOffset: number) => void;
   onPickImage?: () => Promise<string | null>;
   children: ReactNode;
 }) {
@@ -251,14 +250,12 @@ export function TextSheet({
     });
   }, []);
 
-  // Explanations: which are open (this visit only), the editor, the orphan
-  // being placed, and each open panel's height in sheet units.
+  // Explanations: which are open (this visit only), the editor, and each
+  // open panel's height in sheet units.
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<ExplanationDraft | null>(null);
-  const [placing, setPlacing] = useState<Explanation | null>(null);
   const [panelHeights, setPanelHeights] = useState<ReadonlyMap<string, number>>(new Map());
-  const placedExplanations = explanations.filter((e) => !e.orphaned);
-  const orphans = isAdmin ? explanations.filter((e) => e.orphaned) : NO_EXPLANATIONS;
+  const placedExplanations = explanations;
 
   /** A paragraph's lines as character ranges (RN's line texts, in order). */
   function charLines(index: number): { start: number; end: number }[] {
@@ -352,15 +349,9 @@ export function TextSheet({
     );
   }
 
-  const picking = explainTool || placing !== null;
+  const picking = explainTool;
   function pick(index: number, offset: number) {
-    if (placing) {
-      onPlaceExplanation?.(placing, index, offset);
-      setOpenIds((ids) => new Set(ids).add(placing.id));
-      setPlacing(null);
-    } else if (explainTool) {
-      setEditing({ block_index: index, char_offset: offset, body: "" });
-    }
+    if (explainTool) setEditing({ block_index: index, char_offset: offset, body: "" });
   }
 
   const context: SheetContextValue = {
@@ -415,6 +406,9 @@ export function TextSheet({
     [shown, tops, panelsKey],
   );
 
+  // Where the open panels lie: the pen draws nothing on them.
+  const bands = panelBands(openPanels, tops);
+
   const penWidth =
     inkTool?.kind === "pen" ? SHEET_PEN_WIDTH * PEN_SIZE_SCALE[inkTool.size] : SHEET_PEN_WIDTH;
 
@@ -422,7 +416,9 @@ export function TextSheet({
     const radius = SHEET_ERASER_RADIUS * PEN_SIZE_SCALE[inkTool?.size ?? "medium"];
     const next = base.filter((stroke) => {
       const at = placeStroke(stroke, tops, shift);
-      return !at || !sheetStrokeHit(at.points, at.width, point.x, point.y, radius);
+      return (
+        !at || !at.pieces.some((piece) => sheetStrokeHit(piece, at.width, point.x, point.y, radius))
+      );
     });
     return next.length === base.length ? base : next;
   }
@@ -494,8 +490,11 @@ export function TextSheet({
     setErasing(null);
     if (!g || !commit || !inkTool) return;
     if (inkTool.kind === "pen") {
-      const stroke = anchorStroke(g.points, penWidth, inkTool.color, sorted, close);
-      if (stroke) onStrokes([...strokes, stroke], strokes);
+      // A line taken across an explanation is kept as the pieces off it.
+      const added = runsOffPanels(g.points, bands)
+        .map((run) => anchorStroke(run, penWidth, inkTool.color, sorted, close))
+        .filter((stroke) => stroke !== null);
+      if (added.length) onStrokes([...strokes, ...added], strokes);
       return;
     }
     if (g.kept.length !== strokes.length) onStrokes(g.kept, strokes);
@@ -556,27 +555,32 @@ export function TextSheet({
           pointerEvents="none"
           style={[styles.overlay, { width: SHEET_WIDTH * scale, height }]}
         >
-          {placed.map((stroke, i) => (
-            <Path
-              key={i}
-              path={pathData(stroke.points, scale)}
-              color={stroke.color}
-              style="stroke"
-              strokeWidth={Math.max(1, stroke.width * scale)}
-              strokeCap="round"
-              strokeJoin="round"
-            />
-          ))}
-          {draft && inkTool?.kind === "pen" && (
-            <Path
-              path={pathData(draft, scale)}
-              color={inkTool.color}
-              style="stroke"
-              strokeWidth={Math.max(1, penWidth * scale)}
-              strokeCap="round"
-              strokeJoin="round"
-            />
+          {placed.flatMap((stroke, i) =>
+            stroke.pieces.map((piece, j) => (
+              <Path
+                key={`${i}:${j}`}
+                path={pathData(piece, scale)}
+                color={stroke.color}
+                style="stroke"
+                strokeWidth={Math.max(1, stroke.width * scale)}
+                strokeCap="round"
+                strokeJoin="round"
+              />
+            )),
           )}
+          {draft &&
+            inkTool?.kind === "pen" &&
+            runsOffPanels(draft, bands).map((run, j) => (
+              <Path
+                key={j}
+                path={pathData(run, scale)}
+                color={inkTool.color}
+                style="stroke"
+                strokeWidth={Math.max(1, penWidth * scale)}
+                strokeCap="round"
+                strokeJoin="round"
+              />
+            ))}
         </Canvas>
         {inkTool && (
           <View
@@ -628,45 +632,6 @@ export function TextSheet({
           );
         })}
       </View>
-      {orphans.length > 0 && (
-        <View style={themed.orphans} accessibilityLabel={t("lesson.explanations.unplacedTitle")}>
-          <Text style={themed.orphansTitle}>{t("lesson.explanations.unplacedTitle")}</Text>
-          <Text style={themed.orphansHint}>
-            {placing ? t("lesson.explanations.placeHint") : t("lesson.explanations.unplacedHint")}
-          </Text>
-          {orphans.map((orphan) => (
-            <View key={orphan.id} style={themed.orphan}>
-              <ExplanationBody body={orphan.body} />
-              <View style={themed.orphanActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t("lesson.explanations.place")}
-                  accessibilityState={{ selected: placing?.id === orphan.id }}
-                  onPress={() => setPlacing(placing?.id === orphan.id ? null : orphan)}
-                >
-                  <Text style={themed.orphanAction}>{t("lesson.explanations.place")}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t("lesson.explanations.delete")}
-                  onPress={() =>
-                    Alert.alert(t("lesson.explanations.deleteConfirm"), undefined, [
-                      { text: t("lesson.explanations.cancel"), style: "cancel" },
-                      {
-                        text: t("lesson.explanations.delete"),
-                        style: "destructive",
-                        onPress: () => onDeleteExplanation?.(orphan),
-                      },
-                    ])
-                  }
-                >
-                  <Text style={themed.orphanAction}>{t("lesson.explanations.delete")}</Text>
-                </Pressable>
-              </View>
-            </View>
-          ))}
-        </View>
-      )}
     </SheetContext.Provider>
   );
 }
@@ -681,25 +646,6 @@ const useThemedStyles = makeStyles((colors) => ({
     backgroundColor: "#FFF4C2",
   },
   bulbOpen: { backgroundColor: "#F5C400" },
-  orphans: {
-    marginTop: 24,
-    padding: 12,
-    gap: 8,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: colors.border,
-    borderRadius: 8,
-  },
-  orphansTitle: { fontSize: 14, fontWeight: fontWeights.extrabold, color: colors.foreground },
-  orphansHint: { fontSize: 12, color: colors.mutedForeground },
-  orphan: { padding: 8, borderRadius: 6, backgroundColor: colors.recessed, gap: 4 },
-  orphanActions: { flexDirection: "row", gap: 12 },
-  orphanAction: {
-    fontSize: 12,
-    fontWeight: fontWeights.bold,
-    color: colors.foreground,
-    textDecorationLine: "underline",
-  },
 }));
 
 const styles = StyleSheet.create({

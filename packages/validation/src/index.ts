@@ -711,7 +711,6 @@ export const explanationSchema = z.object({
   block_index: z.number().int(),
   char_offset: z.number().int(),
   body: z.string(),
-  orphaned: z.boolean(),
   created_at: z.string(),
   updated_at: z.string(),
 });

@@ -230,7 +230,8 @@ export function ExplanationPanel({
       aria-label={t("lesson.explanations.open")}
       // Nothing drawn or marked starts on a panel.
       onPointerDown={(event) => event.stopPropagation()}
-      className="my-[6px] flex flex-col gap-[10px] rounded-[8px] bg-recessed px-[12px] py-[10px] text-[14px] leading-[21px] font-medium text-foreground shadow-[inset_0_7px_8px_-7px_rgba(0,0,0,0.22)] select-text"
+      // Above the sheet's ink layer, so no ink can ever lie over it.
+      className="relative z-[1] my-[6px] flex flex-col gap-[10px] rounded-[8px] bg-recessed px-[12px] py-[10px] text-[14px] leading-[21px] font-medium text-foreground shadow-[inset_0_7px_8px_-7px_rgba(0,0,0,0.22)] select-text"
     >
       {explanations.map((explanation) =>
         draft?.id === explanation.id ? null : (
