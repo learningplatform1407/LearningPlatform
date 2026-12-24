@@ -71,10 +71,17 @@ describe("anchoring and placing round-trip", () => {
     expect(placed.points[0]!.y).toBeCloseTo(170);
   });
 
-  test("a shift moves every point by what the panels above it push it", () => {
+  test("an open panel moves every point below it, in its block and after", () => {
     const stroke = anchorStroke(points, 2, "#000", BLOCKS)!;
-    const placed = placeStroke(stroke, new Map([[1, 100]]), (block, y) =>
-      block === 1 && y > 20 ? 50 : 0,
+    // A 50-high panel under the top of block 1; block 3 is pushed down by it.
+    const panels = [{ blockIndex: 1, splitY: 20, height: 50 }];
+    const placed = placeStroke(
+      stroke,
+      new Map([
+        [1, 100],
+        [3, 300],
+      ]),
+      panels,
     )!;
     expect(placed.points.map((p) => Math.round(p.y))).toEqual([180, 310]);
     expect(placed.pieces).toHaveLength(1);
@@ -82,14 +89,34 @@ describe("anchoring and placing round-trip", () => {
 
   test("a stroke across a line with a panel open under it is drawn in two pieces", () => {
     const stroke = anchorStroke(points, 2, "#000", BLOCKS)!;
-    const placed = placeStroke(stroke, new Map([[1, 100]]), (_block, y) => (y > 100 ? 50 : 0))!;
+    const panels = [{ blockIndex: 1, splitY: 100, height: 50 }];
+    const placed = placeStroke(
+      stroke,
+      new Map([
+        [1, 100],
+        [3, 300],
+      ]),
+      panels,
+    )!;
     expect(placed.pieces.map((piece) => piece.map((p) => Math.round(p.y)))).toEqual([[130], [310]]);
   });
 
-  test("drawn with a panel open above it, a stroke is stored as if it were closed", () => {
-    const stroke = anchorStroke(points, 2, "#000", BLOCKS, (_block, y) => y - 50)!;
-    expect(stroke.points[0]!.y * SHEET_WIDTH).toBeCloseTo(-20);
-    expect(stroke.points[1]!.y * SHEET_WIDTH).toBeCloseTo(110);
+  test("a panel in a later block than the stroke's still splits it", () => {
+    // Drawn from block 1 down into block 3, whose explanation then opens.
+    const stroke = anchorStroke(points, 2, "#000", BLOCKS)!;
+    const placed = placeStroke(stroke, new Map(BLOCKS.map((b) => [b.index, b.top])), [
+      { blockIndex: 3, splitY: 5, height: 40 },
+    ])!;
+    expect(placed.pieces.map((piece) => piece.map((p) => Math.round(p.y)))).toEqual([[130], [300]]);
+  });
+
+  test("drawn with a panel open, a stroke is stored as if it were closed", () => {
+    // A 20-high panel opens 10 into block 1; block 3 sits 20 lower for it.
+    const stroke = anchorStroke(points, 2, "#000", BLOCKS, [
+      { blockIndex: 1, splitY: 10, height: 20 },
+    ])!;
+    expect(stroke.block_index).toBe(1);
+    expect(stroke.points.map((p) => Math.round(p.y * SHEET_WIDTH))).toEqual([10, 140]);
   });
 
   test("a stroke whose block isn't on the sheet isn't placed", () => {

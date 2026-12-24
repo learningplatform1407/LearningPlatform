@@ -231,8 +231,9 @@ function eraseLetters(text: string, from: number, to: number, block = 0) {
     nativeEvent: { layout: { x: 0, y: 0, width: 300, height: text.length * 20 } },
   });
   const surface = screen.getByTestId("text-ink-surface");
+  const left = sheetLeft();
   const at = (i: number) => ({
-    locationX: 5,
+    locationX: left + 5,
     locationY: i * 20 + 10,
     pageX: 5,
     pageY: i * 20 + 10,
@@ -241,6 +242,14 @@ function eraseLetters(text: string, from: number, to: number, block = 0) {
   fireEvent(surface, "responderGrant", { nativeEvent: at(from) });
   fireEvent(surface, "responderMove", { nativeEvent: at(to) });
   fireEvent(surface, "responderRelease", { nativeEvent: at(to) });
+}
+
+/** Where the sheet starts inside the ink frame, which spans the screen: the
+ * ink surface's touches are measured from the frame's left edge. */
+function sheetLeft(): number {
+  const frame = Number(screen.getByTestId("text-ink-frame").props.style.width);
+  const sheet = Number(screen.getByTestId("text-sheet").props.style.width);
+  return (frame - sheet) / 2;
 }
 
 function readyDocumentWithParagraph(text: string) {
@@ -2201,8 +2210,9 @@ test("the pen draws on the Text sheet, and the stroke is saved against its parag
     nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 48 } },
   });
   const surface = screen.getByTestId("text-ink-surface");
+  const left = sheetLeft();
   const at = (x: number, y: number) => ({
-    locationX: x,
+    locationX: left + x,
     locationY: y,
     pageX: x,
     pageY: y,
@@ -2250,7 +2260,13 @@ test("the eraser rubs out a stroke on the Text sheet", async () => {
   const surface = screen.getByTestId("text-ink-surface");
   const scale = Number(screen.getByTestId("text-sheet").props.style.width) / 420;
   // On the stroke: 20% of the sheet across, 0.02 of its width down.
-  const at = { locationX: 84 * scale, locationY: 8.4 * scale, pageX: 0, pageY: 0, touches: [{}] };
+  const at = {
+    locationX: sheetLeft() + 84 * scale,
+    locationY: 8.4 * scale,
+    pageX: 0,
+    pageY: 0,
+    touches: [{}],
+  };
   fireEvent(surface, "responderGrant", { nativeEvent: at });
   fireEvent(surface, "responderRelease", { nativeEvent: at });
 
@@ -2452,8 +2468,9 @@ describe("explanations", () => {
     const scale = await openPanel(60);
     fireEvent.press(screen.getByLabelText("Pen"));
     const surface = screen.getByTestId("text-ink-surface");
+    const left = sheetLeft();
     const at = (y: number) => ({
-      locationX: 20 * scale,
+      locationX: left + 20 * scale,
       locationY: y * scale,
       pageX: 20 * scale,
       pageY: y * scale,
@@ -2472,5 +2489,26 @@ describe("explanations", () => {
         stroke.points.map((p) => Math.round(p.y * 420)),
       ),
     ).toEqual([[100], [260 - 72]]);
+  });
+
+  test("a line can start beside the text, in the margin", async () => {
+    mockGetDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    renderScreen();
+    await screen.findByTestId("paragraph-text-0");
+    layOut("Hello world");
+    fireEvent.press(screen.getByLabelText("Pen"));
+    const left = sheetLeft();
+    expect(left).toBeGreaterThan(20);
+    const surface = screen.getByTestId("text-ink-surface");
+    const at = (x: number) => ({ locationX: x, locationY: 30, pageX: x, pageY: 30, touches: [{}] });
+    // From the margin left of the sheet onto the text.
+    fireEvent(surface, "responderGrant", { nativeEvent: at(left - 20) });
+    fireEvent(surface, "responderMove", { nativeEvent: at(left + 40) });
+    fireEvent(surface, "responderRelease", { nativeEvent: at(left + 40) });
+
+    await waitFor(() => expect(mockUpdateTextInk).toHaveBeenCalledTimes(1));
+    const [, body] = mockUpdateTextInk.mock.calls[0]!;
+    expect(body.strokes).toHaveLength(1);
+    expect(body.strokes[0].points[0].x).toBeLessThan(0);
   });
 });

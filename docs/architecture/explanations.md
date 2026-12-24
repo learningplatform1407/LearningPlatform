@@ -70,11 +70,12 @@ pushes them down.
 Ink is always stored as though every panel were closed (`OpenPanel`,
 `panelShift` and `closedY` in `@lp/ui`):
 
-- A stroke in a later block moves down with its block's measured top.
-- A stroke inside the cut paragraph moves down by the heights of the open
-  panels above its first point.
+- Every point of a stroke is placed by the block it lies over, which need
+  not be the block it is stored against. It moves down by the heights of all
+  open panels above it, in that block or any earlier one. A line drawn from
+  a heading down into an explained paragraph moves with the paragraph.
 - A stroke drawn while panels are open is converted back to the closed
-  layout before it is saved.
+  layout before it is saved, point by point in the same way.
 
 Nothing is drawn on a panel:
 

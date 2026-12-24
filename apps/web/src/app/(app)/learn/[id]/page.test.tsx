@@ -886,6 +886,24 @@ describe("LecturePage", () => {
     expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(1);
   });
 
+  test("a line can start beside the text, in the margin", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    renderPage();
+    await screen.findByText(para("Hello world"));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Pen" }));
+
+    // The frame reaches past the sheet to the window's edges; jsdom puts the
+    // sheet at 0, so the margin to its left is negative x.
+    const frame = screen.getByTestId("text-ink-frame");
+    fireEvent.pointerDown(frame, { pointerId: 1, clientX: -30, clientY: 5, button: 0 });
+    fireEvent.pointerMove(frame, { pointerId: 1, clientX: 40, clientY: 8 });
+    fireEvent.pointerUp(frame, { pointerId: 1, clientX: 40, clientY: 8 });
+
+    await waitFor(() => expect(updateTextInk).toHaveBeenCalledTimes(1));
+    const [, body] = updateTextInk.mock.calls[0]!;
+    expect(body.strokes[0].points[0].x).toBeLessThan(0);
+  });
+
   test("undo takes a stroke back off the Text sheet", async () => {
     getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
     getTextInk.mockResolvedValue({

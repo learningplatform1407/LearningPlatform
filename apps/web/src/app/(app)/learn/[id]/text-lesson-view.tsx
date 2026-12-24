@@ -22,11 +22,9 @@ import type {
 } from "@lp/contracts";
 import {
   anchorStroke,
-  closedY,
   lineOfOffset,
   panelBands,
   runsOffPanels,
-  panelShift,
   splitOffsets,
   SHEET_TEXT_WIDTH,
   type OpenPanel,
@@ -161,6 +159,8 @@ export function TextLessonView({
   const articleRef = useRef<HTMLElement>(null);
   const drag = useRef<{ anchor: LetterRef; current: LetterRef } | null>(null);
   const [frameWidth, setFrameWidth] = useState(0);
+  // The room between the window's edge and the column, either side.
+  const [side, setSide] = useState(0);
   const [sheetHeight, setSheetHeight] = useState(0);
   const [blockTops, setBlockTops] = useState<SheetBlock[]>([]);
   const ink = useRef<{
@@ -192,10 +192,19 @@ export function TextLessonView({
   useLayoutEffect(() => {
     const frame = frameRef.current;
     if (!frame) return;
-    setFrameWidth(frame.clientWidth);
+    const measure = () => {
+      setFrameWidth(frame.clientWidth);
+      // Floored: rounding up claims half a pixel that isn't there, which is a
+      // horizontal scrollbar (as in pdf-lesson-view.tsx).
+      setSide(Math.max(0, Math.floor(frame.getBoundingClientRect().left)));
+    };
+    measure();
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setFrameWidth(frame.clientWidth));
+    const observer = new ResizeObserver(measure);
     observer.observe(frame);
+    // Past its max width the column stops growing, but the room beside it
+    // still changes with the window.
+    observer.observe(document.documentElement);
     return () => observer.disconnect();
   }, []);
 
@@ -277,9 +286,7 @@ export function TextLessonView({
       }
     }
   }
-  const shift = (blockIndex: number, y: number) => panelShift(openPanels, blockIndex, y);
   const panelsKey = panelKeyOf(openPanels);
-  const close = (blockIndex: number, y: number) => closedY(openPanels, blockIndex, y);
 
   function panelFor(blockIndex: number, line: number, key: string) {
     const here = placedExplanations.filter(
@@ -357,9 +364,9 @@ export function TextLessonView({
   const placed = useMemo(
     () =>
       shownStrokes
-        .map((stroke) => placeStroke(stroke, topsByIndex, shift))
+        .map((stroke) => placeStroke(stroke, topsByIndex, openPanels))
         .filter((stroke) => stroke !== null),
-    // `shift` follows the open panels, which `panelsKey` spells out.
+    // `openPanels` is rebuilt every render; `panelsKey` spells it out.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [shownStrokes, topsByIndex, panelsKey],
   );
@@ -378,7 +385,7 @@ export function TextLessonView({
     const size = tool?.kind === "eraser" ? tool.size : "medium";
     const radius = SHEET_ERASER_RADIUS * PEN_SIZE_SCALE[size];
     const next = base.filter((stroke) => {
-      const at = placeStroke(stroke, topsByIndex, shift);
+      const at = placeStroke(stroke, topsByIndex, openPanels);
       return (
         !at || !at.pieces.some((piece) => sheetStrokeHit(piece, at.width, point.x, point.y, radius))
       );
@@ -434,7 +441,7 @@ export function TextLessonView({
       // A line taken across an explanation is kept as the pieces off it.
       const color = pageColors.pens[tool.color];
       const added = runsOffPanels(current.points, bands)
-        .map((run) => anchorStroke(run, current.width, color, blockTops, close))
+        .map((run) => anchorStroke(run, current.width, color, blockTops, openPanels))
         .filter((stroke) => stroke !== null);
       if (added.length) onStrokes?.([...strokes, ...added], strokes);
     } else if (current.kept.length !== strokes.length) {
@@ -567,95 +574,106 @@ export function TextLessonView({
   }, [annotations]);
 
   return (
+    // Two elements, as on the PDF: the outer one is the reading column the
+    // sheet is fitted to; the inner one is pulled out to both window edges,
+    // and the pen and eraser listen on all of it, so a line may start in the
+    // margin beside the text and not only on it.
     <div ref={frameRef} className="w-full">
       <div
-        data-testid="text-sheet"
-        data-scale={scale}
-        style={{ width: SHEET_WIDTH * scale, height: sheetHeight * scale }}
-        className="relative mx-auto"
+        data-testid="text-ink-frame"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        data-ink={inkTool || undefined}
+        style={{ marginLeft: -side, marginRight: -side }}
+        className="data-ink:cursor-crosshair data-ink:touch-none data-ink:select-none"
       >
-        <article
-          ref={articleRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          data-marking={marking || undefined}
-          data-ink={inkTool || undefined}
-          style={{
-            width: SHEET_WIDTH,
-            paddingRight: SHEET_GUTTER,
-            fontSize: SHEET_TYPE.bodySize,
-            lineHeight: `${SHEET_TYPE.bodyLine}px`,
-            transform: `scale(${scale})`,
-          }}
-          className="absolute top-0 left-0 flow-root origin-top-left font-medium text-foreground data-ink:cursor-crosshair data-ink:touch-none data-ink:select-none data-marking:cursor-text data-marking:touch-none data-marking:select-none"
+        <div
+          data-testid="text-sheet"
+          data-scale={scale}
+          style={{ width: SHEET_WIDTH * scale, height: sheetHeight * scale }}
+          className="relative mx-auto"
         >
-          {blocks.map((block, index) => renderBlock(block, index))}
-          {bulbs.map((bulb) => {
-            const open = bulb.ids.every((id) => openIds.has(id));
-            return (
-              <button
-                key={bulb.key}
-                type="button"
-                data-bulb={bulb.key}
-                aria-label={t("lesson.explanations.open")}
-                aria-expanded={open}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() =>
-                  setOpenIds((ids) => {
-                    const next = new Set(ids);
-                    for (const id of bulb.ids) {
-                      if (open) next.delete(id);
-                      else next.add(id);
-                    }
-                    return next;
-                  })
-                }
-                style={{ top: bulb.top + 2, left: SHEET_TEXT_WIDTH + 4 }}
-                className={`absolute flex h-[20px] w-[20px] items-center justify-center rounded-full text-[12px] leading-none shadow-bubble ${
-                  open ? "bg-[#f5c400]" : "bg-[#fff4c2] hover:bg-[#ffe680]"
-                }`}
-              >
-                <span aria-hidden="true">💡</span>
-              </button>
-            );
-          })}
-          <svg
-            aria-hidden="true"
-            width={SHEET_WIDTH}
-            height={Math.max(sheetHeight, 1)}
-            className="pointer-events-none absolute top-0 left-0 overflow-visible"
+          <article
+            ref={articleRef}
+            data-marking={marking || undefined}
+            data-ink={inkTool || undefined}
+            style={{
+              width: SHEET_WIDTH,
+              paddingRight: SHEET_GUTTER,
+              fontSize: SHEET_TYPE.bodySize,
+              lineHeight: `${SHEET_TYPE.bodyLine}px`,
+              transform: `scale(${scale})`,
+            }}
+            className="absolute top-0 left-0 flow-root origin-top-left font-medium text-foreground data-ink:cursor-crosshair data-ink:touch-none data-ink:select-none data-marking:cursor-text data-marking:touch-none data-marking:select-none"
           >
-            {placed.flatMap((stroke, i) =>
-              stroke.pieces.map((piece, j) => (
-                <path
-                  key={`${i}:${j}`}
-                  data-stroke=""
-                  d={strokePath(piece)}
-                  fill="none"
-                  stroke={stroke.color}
-                  strokeWidth={stroke.width}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              )),
-            )}
-            {draft &&
-              tool?.kind === "pen" &&
-              runsOffPanels(draft.points, bands).map((run, j) => (
-                <path
-                  key={j}
-                  d={strokePath(run)}
-                  fill="none"
-                  stroke={pageColors.pens[tool.color]}
-                  strokeWidth={draft.width}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              ))}
-          </svg>
-        </article>
+            {blocks.map((block, index) => renderBlock(block, index))}
+            {bulbs.map((bulb) => {
+              const open = bulb.ids.every((id) => openIds.has(id));
+              return (
+                <button
+                  key={bulb.key}
+                  type="button"
+                  data-bulb={bulb.key}
+                  aria-label={t("lesson.explanations.open")}
+                  aria-expanded={open}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() =>
+                    setOpenIds((ids) => {
+                      const next = new Set(ids);
+                      for (const id of bulb.ids) {
+                        if (open) next.delete(id);
+                        else next.add(id);
+                      }
+                      return next;
+                    })
+                  }
+                  style={{ top: bulb.top + 2, left: SHEET_TEXT_WIDTH + 4 }}
+                  className={`absolute flex h-[20px] w-[20px] items-center justify-center rounded-full text-[12px] leading-none shadow-bubble ${
+                    open ? "bg-[#f5c400]" : "bg-[#fff4c2] hover:bg-[#ffe680]"
+                  }`}
+                >
+                  <span aria-hidden="true">💡</span>
+                </button>
+              );
+            })}
+            <svg
+              aria-hidden="true"
+              width={SHEET_WIDTH}
+              height={Math.max(sheetHeight, 1)}
+              className="pointer-events-none absolute top-0 left-0 overflow-visible"
+            >
+              {placed.flatMap((stroke, i) =>
+                stroke.pieces.map((piece, j) => (
+                  <path
+                    key={`${i}:${j}`}
+                    data-stroke=""
+                    d={strokePath(piece)}
+                    fill="none"
+                    stroke={stroke.color}
+                    strokeWidth={stroke.width}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )),
+              )}
+              {draft &&
+                tool?.kind === "pen" &&
+                runsOffPanels(draft.points, bands).map((run, j) => (
+                  <path
+                    key={j}
+                    d={strokePath(run)}
+                    fill="none"
+                    stroke={pageColors.pens[tool.color]}
+                    strokeWidth={draft.width}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ))}
+            </svg>
+          </article>
+        </div>
       </div>
     </div>
   );

@@ -2695,10 +2695,18 @@ export default function LectureScreen() {
                 </Text>
               )}
               {version?.status === "ready" && version.extracted_content && (
-                <View onLayout={(event) => (sheetY.current = event.nativeEvent.layout.y)}>
+                <View
+                  // Out to the screen's edges, so the pen works beside the
+                  // text too (a view takes touches only inside its parent).
+                  style={styles.sheetBleed}
+                  onLayout={(event) => (sheetY.current = event.nativeEvent.layout.y)}
+                >
                   <TextSheet
                     // The content's side padding is the side notches' room.
                     availableWidth={windowWidth - 2 * CONTENT_SIDE_PADDING}
+                    // The side padding is the pen's too: a line may start
+                    // beside the text.
+                    sideRoom={CONTENT_SIDE_PADDING}
                     strokes={textInk.strokes}
                     inkTool={
                       activeTool?.type === "pen"
@@ -3403,6 +3411,7 @@ const useStyles = makeStyles((colors) => ({
     lineHeight: 27,
     color: colors.foreground,
   },
+  sheetBleed: { marginHorizontal: -CONTENT_SIDE_PADDING },
   // One part of a paragraph cut for an explanation panel: no gap of its
   // own, so the parts sit line on line as the whole did.
   paragraphPart: { marginBottom: 0 },

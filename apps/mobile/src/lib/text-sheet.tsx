@@ -162,19 +162,22 @@ const ZOOM_MIN = 75;
 const ZOOM_MAX = 200;
 
 /** Ink path data in screen units, for Skia. */
-function pathData(points: StrokePoint[], scale: number): string {
+function pathData(points: StrokePoint[], scale: number, left: number): string {
   if (points.length === 0) return "";
   let data = "";
   points.forEach((point, index) => {
-    data += `${index === 0 ? "M" : " L"}${point.x * scale},${point.y * scale}`;
+    data += `${index === 0 ? "M" : " L"}${left + point.x * scale},${point.y * scale}`;
   });
   // A dot is a stroke that goes nowhere; give it a length so it is drawn.
-  if (points.length === 1) data += ` L${points[0]!.x * scale + 0.01},${points[0]!.y * scale}`;
+  if (points.length === 1) {
+    data += ` L${left + points[0]!.x * scale + 0.01},${points[0]!.y * scale}`;
+  }
   return data;
 }
 
 export function TextSheet({
   availableWidth,
+  sideRoom = 0,
   strokes,
   inkTool,
   onStrokes,
@@ -189,6 +192,10 @@ export function TextSheet({
 }: {
   /** The width the sheet is fitted to. */
   availableWidth: number;
+  /** The room beside that width, either side, up to the screen's edges: the
+   * pen and eraser work there too. The parent must give the sheet all of it
+   * (a view takes touches only inside its parent). */
+  sideRoom?: number;
   strokes: TextStroke[];
   /** The pen or eraser, while in hand: touches draw instead of scrolling. */
   inkTool: SheetInkTool | null;
@@ -301,6 +308,9 @@ export function TextSheet({
   }
   const shift = (index: number, y: number) => panelShift(openPanels, index, y);
   const close = (index: number, y: number) => closedY(openPanels, index, y);
+  // The frame spans the screen; the sheet is centred in it.
+  const frameWidth = availableWidth + 2 * sideRoom;
+  const bleed = Math.max(0, (frameWidth - SHEET_WIDTH * scale) / 2);
 
   function panelFor(index: number, line: number, key: string) {
     const here = placedExplanations.filter(
@@ -400,8 +410,8 @@ export function TextSheet({
   );
   const shown = erasing ?? strokes;
   const placed = useMemo(
-    () => shown.map((stroke) => placeStroke(stroke, tops, shift)).filter((s) => s !== null),
-    // `shift` follows the open panels, spelled out by `panelsKey`.
+    () => shown.map((stroke) => placeStroke(stroke, tops, openPanels)).filter((s) => s !== null),
+    // `openPanels` is rebuilt every render; `panelsKey` spells it out.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [shown, tops, panelsKey],
   );
@@ -415,7 +425,7 @@ export function TextSheet({
   function eraseAt(base: TextStroke[], point: StrokePoint): TextStroke[] {
     const radius = SHEET_ERASER_RADIUS * PEN_SIZE_SCALE[inkTool?.size ?? "medium"];
     const next = base.filter((stroke) => {
-      const at = placeStroke(stroke, tops, shift);
+      const at = placeStroke(stroke, tops, openPanels);
       return (
         !at || !at.pieces.some((piece) => sheetStrokeHit(piece, at.width, point.x, point.y, radius))
       );
@@ -446,7 +456,7 @@ export function TextSheet({
     // Moves are reported against whatever is under the finger, so the point
     // is tracked from where the touch started (as MarkableParagraph does).
     return {
-      x: (g.startX + (event.nativeEvent.pageX - g.pageX)) / scale,
+      x: (g.startX - bleed + (event.nativeEvent.pageX - g.pageX)) / scale,
       y: (g.startY + (event.nativeEvent.pageY - g.pageY)) / scale,
       pressure: null,
     };
@@ -492,7 +502,7 @@ export function TextSheet({
     if (inkTool.kind === "pen") {
       // A line taken across an explanation is kept as the pieces off it.
       const added = runsOffPanels(g.points, bands)
-        .map((run) => anchorStroke(run, penWidth, inkTool.color, sorted, close))
+        .map((run) => anchorStroke(run, penWidth, inkTool.color, sorted, openPanels))
         .filter((stroke) => stroke !== null);
       if (added.length) onStrokes([...strokes, ...added], strokes);
       return;
@@ -540,26 +550,29 @@ export function TextSheet({
   return (
     <SheetContext.Provider value={context}>
       <View
-        testID="text-sheet"
-        {...pinchHandlers}
+        testID="text-ink-frame"
         collapsable={false}
-        style={{
-          width: SHEET_WIDTH * scale,
-          paddingRight: SHEET_GUTTER * scale,
-          alignSelf: "center",
-        }}
+        style={{ width: frameWidth, alignSelf: "center" }}
         onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
       >
-        {children}
-        <Canvas
-          pointerEvents="none"
-          style={[styles.overlay, { width: SHEET_WIDTH * scale, height }]}
+        <View
+          testID="text-sheet"
+          {...pinchHandlers}
+          collapsable={false}
+          style={{
+            width: SHEET_WIDTH * scale,
+            paddingRight: SHEET_GUTTER * scale,
+            alignSelf: "center",
+          }}
         >
+          {children}
+        </View>
+        <Canvas pointerEvents="none" style={[styles.overlay, { width: frameWidth, height }]}>
           {placed.flatMap((stroke, i) =>
             stroke.pieces.map((piece, j) => (
               <Path
                 key={`${i}:${j}`}
-                path={pathData(piece, scale)}
+                path={pathData(piece, scale, bleed)}
                 color={stroke.color}
                 style="stroke"
                 strokeWidth={Math.max(1, stroke.width * scale)}
@@ -573,7 +586,7 @@ export function TextSheet({
             runsOffPanels(draft, bands).map((run, j) => (
               <Path
                 key={j}
-                path={pathData(run, scale)}
+                path={pathData(run, scale, bleed)}
                 color={inkTool.color}
                 style="stroke"
                 strokeWidth={Math.max(1, penWidth * scale)}
@@ -619,7 +632,7 @@ export function TextSheet({
                 themed.bulb,
                 open && themed.bulbOpen,
                 {
-                  left: (SHEET_TEXT_WIDTH + 4) * scale,
+                  left: bleed + (SHEET_TEXT_WIDTH + 4) * scale,
                   top: (bulb.top + 2) * scale,
                   width: 20 * scale,
                   height: 20 * scale,
