@@ -8,8 +8,10 @@ import type {
   FlashcardScope,
   FlashcardScopeFilter,
   ReviewRating,
+  TextStroke,
 } from "@lp/contracts";
 import {
+  ANNOTATION_UNDO_LIMIT,
   HIGHLIGHT_COLOR_NAMES,
   clearHighlightRange,
   clozeGap,
@@ -50,6 +52,17 @@ import {
 
 import { getApiClient } from "@/lib/api-client";
 import { letterAtPoint, type LetterSpan, type TextLine } from "@/lib/text-letters";
+import {
+  SheetBlock,
+  sheetBody,
+  sheetHeading,
+  TextSheet,
+  useReportLines,
+  useSheetParagraph,
+  useSheetScale,
+  useTextInk,
+} from "@/lib/text-sheet";
+import { useExplanations } from "@/lib/explanations";
 import {
   NewEntryButtons,
   NotebookEntryEditor,
@@ -154,6 +167,13 @@ function splitBySources<T extends { text: string }>(
   return out;
 }
 
+/** A heading on the Text sheet, in the sheet's fixed type. */
+function SheetHeading({ text, first }: { text: string; first: boolean }) {
+  const styles = useStyles();
+  const scale = useSheetScale() ?? 1;
+  return <Text style={[styles.heading, sheetHeading(scale, first)]}>{text}</Text>;
+}
+
 function AnnotatedParagraph({
   text,
   blockIndex,
@@ -177,6 +197,11 @@ function AnnotatedParagraph({
   const styles = useStyles();
   const colors = useThemeColors();
   const body = useScaledBody();
+  const sheet = useSheetScale();
+  const sheetParagraph = useSheetParagraph(blockIndex);
+  const split = sheetParagraph?.split ?? null;
+  // Each part's measured lines, for finding the letter a pick lands on.
+  const partLines = useRef<TextLine[][]>([]);
   const blockAnnotations = annotations.filter((a) => a.block_index === blockIndex);
   // Notes anchored to a passage draw on the passage, with their marker right
   // after it (see below). Only a note with no offsets belongs to the whole
@@ -208,7 +233,7 @@ function AnnotatedParagraph({
   const markerOffset = (note: Annotation) => wordEndAfter(text, note.end_offset ?? 0);
   const segments = splitSegmentsAt(
     splitBySources(spliceAnnotations(text, blockAnnotations), sources),
-    rangeNotes.map(markerOffset),
+    [...rangeNotes.map(markerOffset), ...(split?.cuts ?? [])],
   );
 
   function noteMarker(note: Annotation) {
@@ -233,7 +258,10 @@ function AnnotatedParagraph({
   // the only way to tell where a note's run ends, and so where its marker
   // goes. `splitBySources` can cut one annotation into several segments.
   let cursor = 0;
-  const pieces: React.ReactNode[] = [];
+  let pieces: React.ReactNode[] = [];
+  // Cut under some lines for explanation panels: one run of pieces a part.
+  const parts: { start: number; pieces: React.ReactNode[] }[] = [];
+  let partStart = 0;
   const marked = new Set<string>();
   segments.forEach((segment, index) => {
     const start = cursor;
@@ -266,6 +294,11 @@ function AnnotatedParagraph({
       marked.add(note.id);
       pieces.push(noteMarker(note));
     }
+    if (split?.cuts.includes(end)) {
+      parts.push({ start: partStart, pieces });
+      pieces = [];
+      partStart = end;
+    }
   });
 
   // A note whose end offset falls outside the text it is anchored to -- a
@@ -276,11 +309,54 @@ function AnnotatedParagraph({
     if (!marked.has(note.id)) pieces.push(noteMarker(note));
   }
 
+  parts.push({ start: partStart, pieces });
+  const textStyle = [styles.paragraph, sheet !== null && styles.sheetText, body];
+  const picking = sheetParagraph?.picking ?? false;
+
+  /** A tap while an admin chooses a line: the letter under it. */
+  function pickIn(part: number, start: number, x: number, y: number) {
+    const letter = letterAtPoint(partLines.current[part] ?? [], x, y);
+    if (letter) sheetParagraph?.pick(start + letter.start);
+  }
+
   return (
     <View onLayout={(event) => onLayoutY?.(event.nativeEvent.layout.y)}>
-      <Pressable testID={`paragraph-${blockIndex}`} onLongPress={onLongPress}>
-        <Text style={[styles.paragraph, body]}>{pieces}</Text>
-      </Pressable>
+      {parts.map((part, i) => (
+        <View key={i}>
+          {part.pieces.length > 0 && (
+            <Pressable
+              testID={i === 0 ? `paragraph-${blockIndex}` : `paragraph-${blockIndex}-part-${i}`}
+              onLongPress={picking ? undefined : onLongPress}
+              onPress={
+                picking
+                  ? (event) =>
+                      pickIn(
+                        i,
+                        part.start,
+                        event.nativeEvent.locationX,
+                        event.nativeEvent.locationY,
+                      )
+                  : undefined
+              }
+            >
+              <Text
+                testID={i === 0 ? `paragraph-text-${blockIndex}` : undefined}
+                style={[textStyle, split !== null && styles.paragraphPart]}
+                onTextLayout={(event) => {
+                  partLines.current[i] = event.nativeEvent.lines;
+                  // Only the whole paragraph's lines: a cut one keeps the
+                  // lines it had closed, which are where its explanations
+                  // and ink are measured from.
+                  if (split === null) sheetParagraph?.report(event.nativeEvent.lines);
+                }}
+              >
+                {part.pieces}
+              </Text>
+            </Pressable>
+          )}
+          {split?.panels[i]}
+        </View>
+      ))}
       {blockNotes.length > 0 && (
         <View style={styles.noteRow}>
           {blockNotes.map((note) => (
@@ -327,6 +403,9 @@ const MIN_READER_HEIGHT = 320;
  */
 const TAB_BAR_SPACE = 140;
 
+/** The lesson content's side padding: room for the side notches. */
+const CONTENT_SIDE_PADDING = 50;
+
 const VIEW_MODES = [
   { value: "text", label: "lesson.text" },
   { value: "pdf", label: "lesson.pdf" },
@@ -360,6 +439,10 @@ const TextScaleContext = createContext(100);
 /** Body text at the reader's chosen size: 17px at 100%, line height 1.6. */
 function useScaledBody() {
   const scale = useContext(TextScaleContext);
+  // On the lesson's Text sheet the type is fixed and scaled with the sheet
+  // (lib/text-sheet); the reader's text size applies to Review only.
+  const sheet = useSheetScale();
+  if (sheet !== null) return sheetBody(sheet);
   const size = (17 * scale) / 100;
   return { fontSize: size, lineHeight: Math.round(size * 1.6) };
 }
@@ -386,6 +469,9 @@ const PEN_GRAPHITE = "#1D1F23";
  * draws on PDF pages only, so it's greyed out over the text, like the web.
  */
 function ToolNotch({
+  explainToolAvailable = false,
+  explaining = false,
+  onExplainTool,
   activeTool,
   onToolChange,
   penSize,
@@ -403,6 +489,10 @@ function ToolNotch({
   canUndo,
   onUndo,
 }: {
+  /** An admin, on the text: the button that adds an explanation. */
+  explainToolAvailable?: boolean;
+  explaining?: boolean;
+  onExplainTool?: () => void;
   activeTool: ActiveTool;
   onToolChange: (tool: ActiveTool) => void;
   /** The nib the pen picks up with, remembered while it is put down. */
@@ -510,6 +600,17 @@ function ToolNotch({
             >
               <BulbIcon color={colors.mutedForeground} />
             </Pressable>
+            {explainToolAvailable && (
+              <Pressable
+                onPress={onExplainTool}
+                style={[styles.tool, explaining && styles.toolActive]}
+                accessibilityRole="button"
+                accessibilityLabel={t("lesson.explanations.tool")}
+                accessibilityState={{ selected: explaining }}
+              >
+                <Text style={{ fontSize: 15 }}>💡</Text>
+              </Pressable>
+            )}
             {/* Notes anchor to a passage of text, so the tool is greyed out
               over a PDF page the same way the pen is over the text. */}
             <Pressable
@@ -543,9 +644,7 @@ function ToolNotch({
               }
               disabled={!penAvailable}
               accessibilityRole="button"
-              accessibilityLabel={
-                penAvailable ? t("lesson.tools.pen") : t("lesson.tools.penPdfOnlyShort")
-              }
+              accessibilityLabel={t("lesson.tools.pen")}
               accessibilityState={{ selected: activeTool?.type === "pen", disabled: !penAvailable }}
               style={[
                 styles.tool,
@@ -682,6 +781,8 @@ function MarkableParagraph({
   const styles = useStyles();
   const colors = useThemeColors();
   const body = useScaledBody();
+  const sheet = useSheetScale();
+  const reportLines = useReportLines(blockIndex);
   const lines = useRef<TextLine[]>([]);
   const gesture = useRef<{
     x: number;
@@ -810,9 +911,10 @@ function MarkableParagraph({
     >
       <Text
         testID={`markable-text-${blockIndex}`}
-        style={[styles.paragraph, body]}
+        style={[styles.paragraph, sheet !== null && styles.sheetText, body]}
         onTextLayout={(event) => {
           lines.current = event.nativeEvent.lines;
+          reportLines?.(event.nativeEvent.lines);
         }}
       >
         {pieces}
@@ -1928,8 +2030,11 @@ export default function LectureScreen() {
   const [marking, setMarking] = useState(false);
   // A pinch zooming a PDF page: the lesson must not scroll under it.
   const [zooming, setZooming] = useState(false);
+  // An admin's explanation tool: tapping a line opens an editor under it.
+  const [explaining, setExplaining] = useState(false);
   function setActiveTool(tool: ActiveTool) {
     setActiveToolState(tool);
+    if (tool) setExplaining(false);
     setMarking(false);
   }
 
@@ -1967,10 +2072,14 @@ export default function LectureScreen() {
   // page at a time, a lesson's annotations are one list for the whole text.
   // Held in a ref and counted in state, as on the web -- the depth is what
   // the notch reads, the stack is what undo pops.
-  const undoStack = useRef<AnnotationUndoOp<Annotation>[]>([]);
+  // Ink on the Text sheet goes on the same stack (`ink`: the strokes before).
+  const undoStack = useRef<(AnnotationUndoOp<Annotation> & { ink?: TextStroke[] })[]>([]);
   const [undoDepth, setUndoDepth] = useState(0);
   const pendingSourceBlock = useRef<number | null>(null);
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  // Where the Text sheet starts in the scroll content, for jumping to a
+  // block on it.
+  const sheetY = useRef(0);
   const [titleHidden, setTitleHidden] = useState(false);
   // Where the lesson is scrolled to, for the PDF view's lazy pages: kept
   // coarse, so a scroll re-renders the screen every few hundred pixels.
@@ -2020,6 +2129,11 @@ export default function LectureScreen() {
   const canUndo = canvasReader ? readerCanUndo : textReader && undoDepth > 0;
   const readerHeight =
     readerTop === null ? 0 : Math.max(MIN_READER_HEIGHT, windowHeight - readerTop - TAB_BAR_SPACE);
+
+  const textInk = useTextInk(id, version?.status === "ready", saveFailed);
+  const explanations = useExplanations(id, version?.status === "ready");
+  const me = useQuery({ queryKey: ["me"], queryFn: () => getApiClient().getMe() });
+  const isAdmin = me.data?.role === "admin";
 
   const { data: annotations = [] } = useQuery({
     queryKey: ["annotations", id],
@@ -2123,7 +2237,20 @@ export default function LectureScreen() {
     const op = undoStack.current.pop();
     setUndoDepth(undoStack.current.length);
     if (!op) return;
+    if (op.ink) {
+      textInk.save(op.ink);
+      return;
+    }
     await applyAnnotations(op.created, op.removed.map(recreateRequest));
+  }
+
+  function changeInk(next: TextStroke[], before: TextStroke[]) {
+    undoStack.current = [
+      ...undoStack.current.slice(-(ANNOTATION_UNDO_LIMIT - 1)),
+      { created: [], removed: [], ink: before },
+    ];
+    setUndoDepth(undoStack.current.length);
+    textInk.save(next);
   }
 
   /** The note on screen, deleted -- and undoable, unlike editing its text.
@@ -2254,21 +2381,78 @@ export default function LectureScreen() {
   }
 
   const tabLabel = t(TABS.find((tab) => tab.key === activeTab)!.label);
+
+  /** The lesson's blocks on the Text sheet, each reporting where it sits. */
+  function renderSheetBlocks(sheetBlocks: typeof blocks) {
+    const first = sheetBlocks.findIndex((b) => b.type !== "image" || b.image_path);
+    return sheetBlocks.map((block, index) => {
+      if (block.type === "image" && !block.image_path) return null;
+      const kind =
+        block.type === "heading" ? "heading" : block.type === "image" ? "image" : "paragraph";
+      return (
+        <SheetBlock
+          key={index}
+          index={index}
+          kind={kind}
+          onLayoutY={(y) => {
+            // The first quoted passage, a third of the way down.
+            if (pendingSourceBlock.current !== index) return;
+            pendingSourceBlock.current = null;
+            scrollRef.current?.scrollTo({
+              y: Math.max(0, sheetY.current + y - windowHeight / 3),
+            });
+          }}
+        >
+          {renderSheetBlock(block, index, index === first)}
+        </SheetBlock>
+      );
+    });
+  }
+
+  function renderSheetBlock(block: (typeof blocks)[number], index: number, first: boolean) {
+    if (block.type === "heading") {
+      return <SheetHeading text={block.text ?? ""} first={first} />;
+    }
+    if (block.type === "image") return <ExtractedImage path={block.image_path!} />;
+    // With the pen or eraser in hand the sheet's ink surface takes the
+    // touches; the paragraphs only paint (and the eraser reads their lines).
+    if (activeTool) {
+      return (
+        <MarkableParagraph
+          text={block.text ?? ""}
+          blockIndex={index}
+          annotations={annotations}
+          onMark={handleSelectionSettled}
+          onMarkingChange={setMarking}
+        />
+      );
+    }
+    return (
+      <AnnotatedParagraph
+        text={block.text ?? ""}
+        blockIndex={index}
+        annotations={annotations}
+        sources={sourcesByBlock.get(index)}
+        onLongPress={() => setActionMenuBlockIndex(index)}
+        onOpenNote={setViewingNote}
+      />
+    );
+  }
   // The same marking tools in both views of the lesson.
   const lessonTools =
     activeTab === "lesson" &&
     (lessonViewMode === "pdf" ? readyLecturePdf !== null : version?.status === "ready");
   const markingHint = !lessonTools
     ? null
-    : activeTool?.type === "highlight" ||
-        activeTool?.type === "note" ||
-        (activeTool?.type === "eraser" && lessonViewMode === "text")
-      ? t("lesson.tools.holdToMark")
-      : activeTool?.type === "pen"
-        ? t("lesson.tools.penHint")
-        : activeTool?.type === "eraser"
-          ? t("lesson.tools.eraserHint")
-          : null;
+    : explaining
+      ? t("lesson.explanations.toolHint")
+      : activeTool?.type === "highlight" || activeTool?.type === "note"
+        ? t("lesson.tools.holdToMark")
+        : activeTool?.type === "pen"
+          ? t("lesson.tools.penHint")
+          : activeTool?.type === "eraser"
+            ? t("lesson.tools.eraserHint")
+            : null;
 
   return (
     <TextScaleContext.Provider value={textScale}>
@@ -2304,7 +2488,6 @@ export default function LectureScreen() {
             !zooming &&
             !(
               activeTab === "lesson" &&
-              lessonViewMode === "pdf" &&
               (activeTool?.type === "pen" || activeTool?.type === "eraser")
             )
           }
@@ -2453,51 +2636,41 @@ export default function LectureScreen() {
                   })}
                 </Text>
               )}
-              {version?.status === "ready" &&
-                version.extracted_content &&
-                version.extracted_content.blocks.map((block, index) => {
-                  if (block.type === "heading") {
-                    return (
-                      <Text key={index} style={styles.heading}>
-                        {block.text}
-                      </Text>
-                    );
-                  }
-                  if (block.type === "image") {
-                    return block.image_path ? (
-                      <ExtractedImage key={index} path={block.image_path} />
-                    ) : null;
-                  }
-                  if (activeTool) {
-                    return (
-                      <MarkableParagraph
-                        key={index}
-                        text={block.text ?? ""}
-                        blockIndex={index}
-                        annotations={annotations}
-                        onMark={handleSelectionSettled}
-                        onMarkingChange={setMarking}
-                      />
-                    );
-                  }
-                  return (
-                    <AnnotatedParagraph
-                      key={index}
-                      text={block.text ?? ""}
-                      blockIndex={index}
-                      annotations={annotations}
-                      sources={sourcesByBlock.get(index)}
-                      onLongPress={() => setActionMenuBlockIndex(index)}
-                      onOpenNote={setViewingNote}
-                      onLayoutY={(y) => {
-                        // The first passage, a third of the way down.
-                        if (pendingSourceBlock.current !== index) return;
-                        pendingSourceBlock.current = null;
-                        scrollRef.current?.scrollTo({ y: Math.max(0, y - windowHeight / 3) });
-                      }}
-                    />
-                  );
-                })}
+              {version?.status === "ready" && version.extracted_content && (
+                <View onLayout={(event) => (sheetY.current = event.nativeEvent.layout.y)}>
+                  <TextSheet
+                    // The content's side padding is the side notches' room.
+                    availableWidth={windowWidth - 2 * CONTENT_SIDE_PADDING}
+                    strokes={textInk.strokes}
+                    inkTool={
+                      activeTool?.type === "pen"
+                        ? { kind: "pen", color: activeTool.color, size: activeTool.size }
+                        : activeTool?.type === "eraser"
+                          ? { kind: "eraser", size: activeTool.size }
+                          : null
+                    }
+                    onStrokes={changeInk}
+                    onEraseLetters={(blockIndex, start, end) =>
+                      void handleSelectionSettled(blockIndex, start, end)
+                    }
+                    explanations={explanations.explanations}
+                    isAdmin={isAdmin}
+                    explainTool={explaining}
+                    onSaveExplanation={async (draft) => {
+                      const ok = await explanations.save(draft);
+                      if (ok) setExplaining(false);
+                      return ok;
+                    }}
+                    onDeleteExplanation={(e) => void explanations.remove(e)}
+                    onPlaceExplanation={(e, block, offset) =>
+                      void explanations.place(e, block, offset)
+                    }
+                    onPickImage={explanations.pickImage}
+                  >
+                    {renderSheetBlocks(version.extracted_content.blocks)}
+                  </TextSheet>
+                </View>
+              )}
             </>
           )}
           {activeTab === "lesson" && !canvasReader && (
@@ -2545,6 +2718,14 @@ export default function LectureScreen() {
         )}
 
         <ToolNotch
+          explainToolAvailable={
+            isAdmin && activeTab === "lesson" && lessonViewMode === "text" && lessonTools
+          }
+          explaining={explaining}
+          onExplainTool={() => {
+            if (!explaining) setActiveTool(null);
+            setExplaining(!explaining);
+          }}
           activeTool={activeTool}
           onToolChange={setActiveTool}
           penSize={penSize}
@@ -2563,17 +2744,14 @@ export default function LectureScreen() {
             );
           }}
           toolsEnabled={lessonTools}
-          penAvailable={activeTab === "lesson" && lessonViewMode === "pdf"}
+          penAvailable={activeTab === "lesson"}
           noteAvailable={activeTab === "lesson" && lessonViewMode === "text"}
           onContents={() => setActiveDrawer("toc")}
           onExplain={() => setExplainComingSoonVisible(true)}
-          // Review, and the Lesson tab only in Text mode: a PDF page is a
-          // rendered bitmap with no type to resize, so the control was
-          // there and dead. Same reasoning as DESIGN-13, which stopped at
-          // the tab boundary.
-          textScaleAvailable={
-            (activeTab === "lesson" && lessonViewMode === "text") || activeTab === "review"
-          }
+          // Review only: both lesson views are sheets you draw on, so their
+          // type is sized by zooming (a pinch) rather than resized, which
+          // would move every drawing.
+          textScaleAvailable={activeTab === "review"}
           onTextScale={() =>
             setTextScale(
               (current) => TEXT_SCALES[(TEXT_SCALES.indexOf(current) + 1) % TEXT_SCALES.length]!,
@@ -3094,7 +3272,7 @@ const useStyles = makeStyles((colors) => ({
     // Room for the top notch above and the side notches either side
     // (design.md §13: 50px side padding on a phone).
     paddingTop: 64,
-    paddingHorizontal: 50,
+    paddingHorizontal: CONTENT_SIDE_PADDING,
     paddingBottom: TAB_BAR_SPACE,
     gap: spacing.md,
   },
@@ -3169,6 +3347,13 @@ const useStyles = makeStyles((colors) => ({
     fontSize: 17,
     lineHeight: 27,
     color: colors.foreground,
+  },
+  // One part of a paragraph cut for an explanation panel: no gap of its
+  // own, so the parts sit line on line as the whole did.
+  paragraphPart: { marginBottom: 0 },
+  // The web sheet's body weight, so both lay the same words on a line.
+  sheetText: {
+    fontWeight: fontWeights.medium,
   },
   // A note's passage and its inline bubble, in the design's note blue
   // (pageColors, unthemed -- the lesson page's own colours, like the web's

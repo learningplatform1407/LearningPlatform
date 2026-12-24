@@ -33,6 +33,11 @@ import type {
   QuestionImportResult,
   LessonPageInk,
   LessonPageInkUpdateRequest,
+  LessonTextInk,
+  Explanation,
+  ExplanationCreateRequest,
+  ExplanationImageUploadRequest,
+  ExplanationUpdateRequest,
   PageWords,
   MeResponse,
   NotebookEntry,
@@ -576,6 +581,38 @@ export function createApiClient(config: ApiClientConfig) {
     updatePageInk: (documentId: string, pageNumber: number, data: LessonPageInkUpdateRequest) =>
       request<LessonPageInk>(`/v1/documents/${documentId}/pages/${pageNumber}/ink`, {
         method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    getTextInk: (documentId: string) =>
+      request<LessonTextInk>(`/v1/documents/${documentId}/text-ink`),
+    updateTextInk: (documentId: string, data: LessonTextInk) =>
+      request<LessonTextInk>(`/v1/documents/${documentId}/text-ink`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      }),
+    listExplanations: (documentId: string) =>
+      request<Explanation[]>(`/v1/documents/${documentId}/explanations`),
+    createExplanation: (documentId: string, data: ExplanationCreateRequest) =>
+      request<Explanation>(`/v1/documents/${documentId}/explanations`, {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    updateExplanation: (
+      documentId: string,
+      explanationId: string,
+      data: ExplanationUpdateRequest,
+    ) =>
+      request<Explanation>(`/v1/documents/${documentId}/explanations/${explanationId}`, {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      }),
+    deleteExplanation: (documentId: string, explanationId: string) =>
+      request<void>(`/v1/documents/${documentId}/explanations/${explanationId}`, {
+        method: "DELETE",
+      }),
+    requestExplanationImageUploadUrl: (documentId: string, data: ExplanationImageUploadRequest) =>
+      request<UploadUrlResponse>(`/v1/documents/${documentId}/explanations/image-upload-url`, {
+        method: "POST",
         body: JSON.stringify(data),
       }),
     listAnnotations: (documentId: string) =>

@@ -19,6 +19,7 @@
   --background: #f7f6f2;
   --foreground: #1d1f23;
   --muted: rgba(110, 110, 120, 0.13);
+  --recessed: rgba(110, 110, 120, 0.17);
   --muted-foreground: #6c6f76;
   --border: #dedbd2;
   --primary: #1d1f23;
@@ -62,6 +63,7 @@
     --background: #17181b;
     --foreground: #e9e8e4;
     --muted: rgba(200, 200, 210, 0.13);
+    --recessed: rgba(0, 0, 0, 0.28);
     --muted-foreground: #a2a39f;
     --border: #34363b;
     --primary: #e9e8e4;
@@ -104,6 +106,7 @@
   --background: #17181b;
   --foreground: #e9e8e4;
   --muted: rgba(200, 200, 210, 0.13);
+  --recessed: rgba(0, 0, 0, 0.28);
   --muted-foreground: #a2a39f;
   --border: #34363b;
   --primary: #e9e8e4;
@@ -145,6 +148,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
+  --color-recessed: var(--recessed);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-primary: var(--primary);

@@ -40,9 +40,21 @@ const markClozeCard = vi.fn();
 const unmarkClozeCard = vi.fn();
 const getActiveLearningPlan = vi.fn();
 const setPlanLessonDone = vi.fn();
+const getTextInk = vi.fn();
+const updateTextInk = vi.fn();
+const listExplanations = vi.fn();
+const createExplanation = vi.fn();
+const updateExplanation = vi.fn();
+const deleteExplanation = vi.fn();
 
 vi.mock("@/lib/api-client.browser", () => ({
   getBrowserApiClient: () => ({
+    getTextInk,
+    updateTextInk,
+    listExplanations,
+    createExplanation,
+    updateExplanation,
+    deleteExplanation,
     getDocument,
     listAnnotations,
     createAnnotation,
@@ -200,6 +212,14 @@ function renderPage() {
 
 beforeEach(() => {
   searchParams = new URLSearchParams();
+  getTextInk.mockReset().mockResolvedValue({ strokes: [] });
+  listExplanations.mockReset().mockResolvedValue([]);
+  createExplanation.mockReset().mockResolvedValue({});
+  updateExplanation.mockReset().mockResolvedValue({});
+  deleteExplanation.mockReset().mockResolvedValue(undefined);
+  updateTextInk
+    .mockReset()
+    .mockImplementation((_id: string, data: unknown) => Promise.resolve(data));
   getActiveLearningPlan.mockReset().mockResolvedValue({ today: "2026-10-12", plan: null });
   setPlanLessonDone.mockReset();
   getDocument.mockReset();
@@ -841,17 +861,69 @@ describe("LecturePage", () => {
     expect(createAnnotation).not.toHaveBeenCalled();
   });
 
-  test("the pen is offered only in PDF mode, and says so in Text mode", async () => {
+  test("the pen draws on the Text sheet, and the stroke is saved against its paragraph", async () => {
     getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
 
     renderPage();
-    await screen.findByText(para("Hello world"));
+    const paragraph = await screen.findByText(para("Hello world"));
 
     const pen = screen.getByRole("button", { name: "Pen" });
-    expect(pen).toHaveAttribute("aria-disabled", "true");
+    expect(pen).not.toHaveAttribute("aria-disabled", "true");
     await userEvent.setup().click(pen);
-    expect(pen).not.toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("status")).toHaveTextContent("The pen draws on PDF pages.");
+    expect(pen).toHaveAttribute("aria-pressed", "true");
+
+    const sheet = paragraph.closest("article")!;
+    fireEvent.pointerDown(sheet, { pointerId: 1, clientX: 10, clientY: 5, button: 0 });
+    fireEvent.pointerMove(sheet, { pointerId: 1, clientX: 40, clientY: 8 });
+    fireEvent.pointerUp(sheet, { pointerId: 1, clientX: 40, clientY: 8 });
+
+    await waitFor(() => expect(updateTextInk).toHaveBeenCalledTimes(1));
+    const [, body] = updateTextInk.mock.calls[0]!;
+    expect(body.strokes).toHaveLength(1);
+    expect(body.strokes[0].block_index).toBe(0);
+    expect(body.strokes[0].points.length).toBeGreaterThanOrEqual(2);
+    expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(1);
+  });
+
+  test("undo takes a stroke back off the Text sheet", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    getTextInk.mockResolvedValue({
+      strokes: [
+        {
+          block_index: 0,
+          color: "#1E7FE0",
+          width: 0.005,
+          points: [
+            { x: 0.1, y: 0, pressure: null },
+            { x: 0.2, y: 0.01, pressure: null },
+          ],
+        },
+      ],
+    });
+
+    renderPage();
+    const paragraph = await screen.findByText(para("Hello world"));
+    const sheet = paragraph.closest("article")!;
+    await waitFor(() => expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(1));
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Eraser" }));
+    // The jsdom sheet is unmeasured, so the paragraph sits at the top: (42, 0)
+    // in sheet units is on the stroke.
+    const rect = sheet.getBoundingClientRect();
+    fireEvent.pointerDown(sheet, {
+      pointerId: 2,
+      clientX: rect.left + 42,
+      clientY: rect.top + 2,
+      button: 0,
+    });
+    fireEvent.pointerUp(sheet, { pointerId: 2, clientX: rect.left + 42, clientY: rect.top + 2 });
+    await waitFor(() => expect(updateTextInk).toHaveBeenLastCalledWith("d1", { strokes: [] }));
+    expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(sheet.querySelectorAll("path[data-stroke]")).toHaveLength(1));
+    expect(updateTextInk).toHaveBeenCalledTimes(2);
   });
 
   test("clicking a highlight with no tool does not delete it — only the eraser can", async () => {
@@ -2205,20 +2277,29 @@ describe("the text-size control", () => {
     };
   }
 
-  test("is not offered over a PDF page, which has no type to resize", async () => {
+  test("is not offered on either lesson view: both are sheets you draw on, sized by zoom", async () => {
     getDocument.mockResolvedValue(pdfDocument());
     renderPage();
     await screen.findByText(para("Hello world"));
 
-    // Text mode: offered.
-    expect(screen.getByRole("button", { name: "Text size" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Text size" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Zoom in" }).length).toBeGreaterThan(0);
 
     await userEvent.setup().click(screen.getByRole("button", { name: "PDF" }));
     await screen.findByTestId("pdf-lesson-view");
-
-    // PDF mode: gone, rather than there and dead. The zoom dots are the
-    // equivalent over there.
     expect(screen.queryByRole("button", { name: "Text size" })).not.toBeInTheDocument();
+  });
+
+  test("zooming the Text view scales the sheet, not the type", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    renderPage();
+    await screen.findByText(para("Hello world"));
+
+    const sheet = screen.getByTestId("text-sheet");
+    const before = Number(sheet.dataset.scale);
+    await userEvent.setup().click(screen.getAllByRole("button", { name: "Zoom in" })[0]!);
+    expect(Number(sheet.dataset.scale)).toBeCloseTo(before * 1.25);
+    expect(sheet.querySelector("article")!.style.fontSize).toBe("15px");
   });
 
   test("is offered on Review, which is prose whichever mode the lesson is in", async () => {
@@ -2291,5 +2372,121 @@ describe("in a learning plan", () => {
 
     await waitFor(() => expect(getActiveLearningPlan).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Mark as studied" })).not.toBeInTheDocument();
+  });
+});
+
+describe("explanations", () => {
+  function explanation(overrides: Record<string, unknown> = {}) {
+    return {
+      id: "e1",
+      document_id: "d1",
+      section_id: null,
+      block_index: 0,
+      char_offset: 6,
+      body: "**Venodilation** lowers preload.\n- first point",
+      orphaned: false,
+      created_at: "2026-01-01",
+      updated_at: "2026-01-01",
+      ...overrides,
+    };
+  }
+
+  test("a learner opens one from its bulb, and it opens under the line", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    listExplanations.mockResolvedValue([explanation()]);
+    renderPage();
+
+    const bulb = await screen.findByRole("button", { name: "Explanation" });
+    expect(bulb).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Venodilation")).not.toBeInTheDocument();
+
+    await userEvent.setup().click(bulb);
+    expect(bulb).toHaveAttribute("aria-expanded", "true");
+    const panel = screen.getByRole("region", { name: "Explanation" });
+    expect(within(panel).getByText("Venodilation").tagName).toBe("STRONG");
+    expect(within(panel).getByText("first point")).toBeInTheDocument();
+    // Learners read; only admins get the edit controls.
+    expect(within(panel).queryByRole("button", { name: "Edit explanation" })).toBeNull();
+    // The panel sits inside the paragraph's block, after its line.
+    expect(panel.closest("[data-block-index]")).toHaveAttribute("data-block-index", "0");
+
+    await userEvent.setup().click(bulb);
+    expect(screen.queryByRole("region", { name: "Explanation" })).not.toBeInTheDocument();
+  });
+
+  test("a learner never sees an orphaned one, nor the explanation tool", async () => {
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    listExplanations.mockResolvedValue([explanation({ orphaned: true })]);
+    renderPage();
+    await screen.findByText(para("Hello world"));
+
+    expect(screen.queryByRole("button", { name: "Explanation" })).toBeNull();
+    expect(screen.queryByText("Unplaced explanations")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add explanation" })).toBeNull();
+  });
+
+  test("an admin adds one under the line they click", async () => {
+    getMe.mockResolvedValue({ id: "a1", email: "a@example.com", role: "admin" });
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    renderPage();
+    await screen.findByText(para("Hello world"));
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Add explanation" }));
+    fireEvent.pointerDown(letterOf("world", "first"), { button: 0, pointerId: 1 });
+
+    const editor = await screen.findByRole("textbox", { name: "Explanation" });
+    await user.type(editor, "Because of the **heart**.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(createExplanation).toHaveBeenCalledWith("d1", {
+        block_index: 0,
+        char_offset: 6,
+        body: "Because of the **heart**.",
+      }),
+    );
+  });
+
+  test("an admin edits and deletes one from its panel", async () => {
+    getMe.mockResolvedValue({ id: "a1", email: "a@example.com", role: "admin" });
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    listExplanations.mockResolvedValue([explanation({ body: "Old words." })]);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderPage();
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Explanation" }));
+    await user.click(screen.getByRole("button", { name: "Edit explanation" }));
+    const editor = screen.getByRole("textbox", { name: "Explanation" });
+    await user.clear(editor);
+    await user.type(editor, "New words.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(updateExplanation).toHaveBeenCalledWith("d1", "e1", { body: "New words." }),
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Delete explanation" }));
+    await waitFor(() => expect(deleteExplanation).toHaveBeenCalledWith("d1", "e1"));
+  });
+
+  test("an admin places an orphaned one under a line again", async () => {
+    getMe.mockResolvedValue({ id: "a1", email: "a@example.com", role: "admin" });
+    getDocument.mockResolvedValue(readyDocumentWithParagraph("Hello world"));
+    listExplanations.mockResolvedValue([explanation({ orphaned: true, body: "Lost one." })]);
+    renderPage();
+    const user = userEvent.setup();
+
+    const unplaced = await screen.findByRole("region", { name: "Unplaced explanations" });
+    expect(within(unplaced).getByText("Lost one.")).toBeInTheDocument();
+    await user.click(within(unplaced).getByRole("button", { name: "Place" }));
+    fireEvent.pointerDown(letterOf("Hello", "first"), { button: 0, pointerId: 1 });
+
+    await waitFor(() =>
+      expect(updateExplanation).toHaveBeenCalledWith("d1", "e1", {
+        block_index: 0,
+        char_offset: 0,
+      }),
+    );
   });
 });

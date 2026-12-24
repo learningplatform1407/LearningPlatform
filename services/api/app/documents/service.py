@@ -27,7 +27,9 @@ from app.documents.storage import (
     download_object,
     upload_object,
 )
+from app.explanations.service import follow_text_replace
 from app.sections.service import refresh_lesson_sections
+from app.text_ink.service import repoint_text_ink
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +203,10 @@ def replace_lecture_text(
 
     old_blocks = (old_version.extracted_content or {}).get("blocks", [])
     new_blocks = (new_version.extracted_content or {}).get("blocks", [])
-    for old_index, new_index in match_blocks_by_text(old_blocks, new_blocks):
+    moved = dict(match_blocks_by_text(old_blocks, new_blocks))
+    # Drawings on the Text sheet follow the same blocks as the annotations.
+    repoint_text_ink(db, document.id, moved)
+    for old_index, new_index in moved.items():
         db.execute(
             update(DocumentAnnotation)
             .where(
@@ -216,6 +221,8 @@ def replace_lecture_text(
     # Sections follow the new text (kept by heading, see app/sections), and
     # each question is placed again from its quotes in it.
     refresh_lesson_sections(db, document.id)
+    # Explanations follow their paragraphs, into the refreshed sections.
+    follow_text_replace(db, document.id, moved)
     db.commit()
 
     # Everything left pointing at old_version (annotations on changed/image

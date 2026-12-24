@@ -1,4 +1,6 @@
 export * from "./pdf-layout";
+export * from "./text-sheet";
+export * from "./explanations";
 
 /** How long the Learn hub's "Recently opened" list is.
  *

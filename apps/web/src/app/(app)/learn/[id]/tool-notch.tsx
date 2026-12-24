@@ -4,7 +4,15 @@ import type { ReactNode } from "react";
 
 import { HIGHLIGHT_COLOR_NAMES, PEN_SIZES, PEN_SIZE_SCALE, pageColors, type PenSize } from "@lp/ui";
 
-import { BulbIcon, ClozeIcon, EraserIcon, NoteIcon, PenIcon, UndoIcon } from "@/components/icons";
+import {
+  BulbIcon,
+  BulbPlusIcon,
+  ClozeIcon,
+  EraserIcon,
+  NoteIcon,
+  PenIcon,
+  UndoIcon,
+} from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { useI18n } from "@/lib/i18n";
 
@@ -50,7 +58,7 @@ export function ToolNotch({
   onSwatch: (color: SwatchIndex) => void;
   onPenSize: (size: PenSize) => void;
   onEraserSize: (size: PenSize) => void;
-  onTool: (kind: "pen" | "eraser" | "note" | "cloze") => void;
+  onTool: (kind: "pen" | "eraser" | "note" | "cloze" | "explain") => void;
   onUndo: () => void;
   /** Whether this tab renders prose the scale applies to (Lesson, Review). */
   textScaleAvailable: boolean;
@@ -156,14 +164,31 @@ export function ToolNotch({
             <ClozeIcon />
           </ToolButton>
         )}
+        {isAdmin && (
+          <ToolButton
+            label={t("lesson.explanations.tool")}
+            title={
+              viewMode === "text"
+                ? t("lesson.explanations.toolTitle")
+                : t("lesson.explanations.toolTextOnly")
+            }
+            pressed={tool?.kind === "explain"}
+            dimmed={!onLessonTab || !toolAvailable("explain", viewMode)}
+            onClick={guard(
+              toolAvailable("explain", viewMode),
+              t("lesson.explanations.toolTextOnly"),
+              () => onTool("explain"),
+            )}
+          >
+            <BulbPlusIcon />
+          </ToolButton>
+        )}
         <ToolButton
           label={t("lesson.tools.pen")}
-          title={viewMode === "pdf" ? t("lesson.tools.penTitle") : t("lesson.tools.penPdfOnly")}
+          title={t("lesson.tools.penTitle")}
           pressed={penMode}
-          dimmed={!onLessonTab || !toolAvailable("pen", viewMode)}
-          onClick={guard(toolAvailable("pen", viewMode), t("lesson.tools.penPdfOnlyToast"), () =>
-            onTool("pen"),
-          )}
+          dimmed={!onLessonTab}
+          onClick={guard(true, "", () => onTool("pen"))}
         >
           <PenIcon />
         </ToolButton>

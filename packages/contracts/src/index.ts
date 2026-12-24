@@ -62,6 +62,12 @@ import type {
   lessonPageInkResponseSchema,
   pageHighlightSchema,
   lessonPageInkUpdateRequestSchema,
+  lessonTextInkSchema,
+  explanationSchema,
+  explanationCreateRequestSchema,
+  explanationUpdateRequestSchema,
+  explanationImageUploadRequestSchema,
+  textStrokeSchema,
   pageWordsResponseSchema,
   meResponseSchema,
   notebookEntryCreateRequestSchema,
@@ -126,6 +132,12 @@ export type UpsertLecturePdfRequest = z.infer<typeof upsertLecturePdfRequestSche
 export type PageHighlight = z.infer<typeof pageHighlightSchema>;
 export type LessonPageInk = z.infer<typeof lessonPageInkResponseSchema>;
 export type LessonPageInkUpdateRequest = z.infer<typeof lessonPageInkUpdateRequestSchema>;
+export type TextStroke = z.infer<typeof textStrokeSchema>;
+export type LessonTextInk = z.infer<typeof lessonTextInkSchema>;
+export type Explanation = z.infer<typeof explanationSchema>;
+export type ExplanationCreateRequest = z.infer<typeof explanationCreateRequestSchema>;
+export type ExplanationUpdateRequest = z.infer<typeof explanationUpdateRequestSchema>;
+export type ExplanationImageUploadRequest = z.infer<typeof explanationImageUploadRequestSchema>;
 export type PageWords = z.infer<typeof pageWordsResponseSchema>;
 export type PageWord = PageWords["words"][number];
 export type Annotation = z.infer<typeof annotationResponseSchema>;
