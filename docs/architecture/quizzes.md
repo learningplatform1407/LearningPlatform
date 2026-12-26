@@ -565,6 +565,8 @@ GET    /v1/progress/questions?document_id=… the same, scoped to one lesson
 
 The sampler adds `Question.id.in_(select(QuestionProgress.question_id).where(user_id == …, outcome.in_(outcomes)))`. Re-answering updates progress like any other attempt — latest wins — so a question moves out of the weak set once it is answered correctly. Both revision entry points (topic dashboard, per-lesson list) start an ordinary quiz session this way.
 
+> **As built (plan "Today"):** instead of an `outcomes` list, a session takes `focus: "repeat"`. Only the latest outcome was kept, so "latest wins" would drop a question after one lucky answer; `question_progress` now keeps `missed` (ever answered wrong or partly right since last learned) and `correct_streak`, and a question leaves the repeat set after **two correct answers in a row**. The sampler joins on `missed` and takes the longest-ago answered first rather than at random. `GET /available-count?focus=repeat` counts the same set. A session started from the plan's Today list also stores `source: "plan_today"` in `filter_spec`, which ticks its item off when finished.
+
 **`POST /v1/quiz-sessions` request:**
 
 ```json

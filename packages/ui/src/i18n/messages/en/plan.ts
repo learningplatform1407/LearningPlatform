@@ -60,6 +60,45 @@ export const plan = {
   nextStudyDay: "Next study day: {date}.",
   noMoreLessons: "Nothing left for today.",
   studyAhead: "Study ahead: {title}",
+  todayList: {
+    summary: plural({
+      one: "{count} task · about {time}",
+      other: "{count} tasks · about {time}",
+    }),
+    allDone: "All done for today.",
+    doneCount: "{done} of {count} done",
+    start: "Start",
+    continue: "Continue",
+    review: "Review",
+    newLessons: "New lessons",
+    loadFailed: "Today's list couldn't be loaded.",
+    startFailed: "That couldn't be started: {message}",
+    done: "Done",
+    kind: {
+      daily_question: "Question of the day",
+      flashcards: plural({
+        one: "{count} flashcard · {title}",
+        other: "{count} flashcards · {title}",
+      }),
+      review_words: plural({
+        one: "{count} review word · {title}",
+        other: "{count} review words · {title}",
+      }),
+      repeat_questions: plural({
+        one: "Repeat {count} question you got wrong",
+        other: "Repeat {count} questions you got wrong",
+      }),
+      quiz: plural({
+        one: "Quick quiz: {count} question on {title}",
+        other: "Quick quiz: {count} questions on {title}",
+      }),
+      reviewedToday: "{title}: reviewed today",
+      repeatedToday: "Questions to repeat: done today",
+    },
+    answered: "{answered} of {count} questions answered",
+    showSchedule: "Show the whole schedule",
+    hideSchedule: "Hide the schedule",
+  },
   thisWeek: "This week",
   weekState: {
     done: "{day}: done",

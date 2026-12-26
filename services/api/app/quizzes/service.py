@@ -17,6 +17,7 @@ from app.activity.constants import ActivityKind
 from app.activity.recording import record_event
 from app.challenges.completion import on_session_finished
 from app.common.errors import ApiError, FieldError
+from app.progress.models import QuestionProgress
 from app.progress.service import grade_and_record
 from app.questions.constants import Outcome
 from app.questions.grading import build_reveal, validate_selection
@@ -260,23 +261,48 @@ def _question_result(sq: QuizSessionQuestion, question: Question) -> QuestionRes
     return QuestionResultResponse(position=sq.position, **reveal.model_dump())
 
 
+def _to_repeat(query: Any, user_id: uuid.UUID) -> Any:
+    """Narrows a question query to the ones this learner has to repeat."""
+    return query.join(
+        QuestionProgress,
+        (QuestionProgress.question_id == Question.id) & (QuestionProgress.user_id == user_id),
+    ).where(QuestionProgress.missed.is_(True))
+
+
 def available_count(
-    db: Session, *, document_ids: list[uuid.UUID] | None, tag_ids: list[uuid.UUID]
+    db: Session,
+    *,
+    document_ids: list[uuid.UUID] | None,
+    tag_ids: list[uuid.UUID],
+    repeat_for: uuid.UUID | None = None,
 ) -> int:
     query = apply_published_filter(
         select(func.count(Question.id)), document_ids=document_ids, tag_ids=tag_ids
     )
+    if repeat_for is not None:
+        query = _to_repeat(query, repeat_for)
     return db.scalar(query) or 0
 
 
 def _sample_questions(
-    db: Session, *, document_ids: list[uuid.UUID] | None, tag_ids: list[uuid.UUID], count: int
+    db: Session,
+    *,
+    document_ids: list[uuid.UUID] | None,
+    tag_ids: list[uuid.UUID],
+    count: int,
+    repeat_for: uuid.UUID | None = None,
 ) -> list[Question]:
-    # ORDER BY random() is linear in the number of matching rows — accepted
-    # up to ~100k questions, revisit only then (§8.4).
     query = apply_published_filter(select(Question), document_ids=document_ids, tag_ids=tag_ids)
-    query = query.order_by(func.random()).limit(count)
-    return list(db.scalars(query))
+    if repeat_for is not None:
+        # The ones answered longest ago first: they're the likeliest forgotten.
+        query = _to_repeat(query, repeat_for).order_by(
+            QuestionProgress.last_answered_at, Question.id
+        )
+    else:
+        # ORDER BY random() is linear in the number of matching rows — accepted
+        # up to ~100k questions, revisit only then (§8.4).
+        query = query.order_by(func.random())
+    return list(db.scalars(query.limit(count)))
 
 
 def start_session(
@@ -297,6 +323,7 @@ def start_session(
         document_ids=resolved_document_ids,
         tag_ids=data.tag_ids,
         count=data.question_count,
+        repeat_for=user_id if data.focus == "repeat" else None,
     )
     if not questions:
         raise ApiError(400, "no_questions_match", "No published questions match this filter")
@@ -318,6 +345,8 @@ def start_session(
             "resolved_document_ids": [str(i) for i in resolved_document_ids or []],
             "tag_ids": [str(i) for i in data.tag_ids],
             "tag_match": "all",
+            "focus": data.focus,
+            "source": data.source,
         },
         now=now,
     )

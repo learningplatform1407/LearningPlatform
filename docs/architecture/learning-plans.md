@@ -57,9 +57,14 @@ subscriptions (`Subscription.plan_code`), and the two have nothing in common.
   that book's total, and lessons are taken in that order. Each book keeps its
   own order, and a long book and a short one finish together. The resulting
   order is stored as each lesson's `position`, so re-planning keeps it.
-- Each lesson carries an **estimate in minutes**, taken once at creation:
-  the words of its lecture text at 200 a minute, plus a minute per published
-  question, with a floor of 5.
+- Each lesson carries an **estimate in minutes**, taken at creation: study
+  time, not reading time. Its lecture text at 70 words a minute, or 2
+  minutes a page of its ready PDF when that comes to more (slides carry
+  little text once extracted), plus a minute and a half per published
+  question, with a floor of 5 (`schedule.estimate_minutes`). A plan stores
+  the `estimate_version` it was measured with; an older plan is
+  re-estimated the next time it is read, and its own daily pace is scaled
+  by the same ratio so it isn't suddenly "behind".
 - **Spreading:** day by day, the target is the minutes still unplaced over the
   days still unused, and the day keeps taking the next lesson while that
   lands nearer the target than stopping. Every day takes at least one, so
@@ -111,9 +116,42 @@ event it shows only while the learner's profile is public, and the feed
 names only the plan's books still in the library, dropping the line when
 none are left.
 
-## 6. Not here yet
+## 6. Today
 
-Reminders (there is no push or email infrastructure), a final exam built from
+`GET /v1/learning-plans/active/today` (`today.py`) is one checklist of what
+to study today, read from the features that own each part and never stored:
+
+1. **Review**, first because it is short and keeps what was learned fresh:
+   - the question of the day, until answered;
+   - **flashcards** and **review words** (cloze) per lesson: the due cards
+     reviewed before, plus up to 10 new ones in lessons already done in the
+     plan (a lesson not yet read has nothing to review), the plan's own
+     lessons first, four lessons at most each;
+   - **questions to repeat**: questions missed and not since got right
+     twice in a row (`question_progress.missed` / `correct_streak`), within
+     the plan's lessons, as a quiz of up to 10, the longest-ago answered
+     first (`focus: "repeat"` on `POST /v1/quiz-sessions`);
+   - a **quick quiz** of 5 on the last three lessons done before today.
+2. **New lessons**: the plan's lessons for today, with questions answered.
+
+Review is listed on rest days too, and without a plan. Each item says what
+it takes (about 10 s a card, 1.5 min a question, 2 min the question of the
+day) and whether it was done today: a lesson ticked, a deck worked through
+with something reviewed today, the question answered, or a quiz started
+from this list (`source: "plan_today"` in its `filter_spec`) finished
+today. Review items are ticked apart from the plan's own lessons: they
+don't count toward the plan's progress.
+
+Both apps show it under the week strip, with today's time left (to the
+nearest 5 minutes), a ring of what's done and one Start for the first item
+not done; the full schedule is folded below. The Learn hub's "Today's plan"
+says "3 tasks · about 45 min". The shared pieces are in
+`packages/ui/src/plan` (`todayProgress`, `todayAction`, `roundToFive`).
+
+## 7. Not here yet
+
+Reminders (there is no push or email infrastructure), a daily time budget
+that caps review to fit, a final exam built from
 the plan's lessons, offering lessons added later to the chosen chapters
 (`chapter_ids` is stored for that), several plans at once, and per-user
 time zones.

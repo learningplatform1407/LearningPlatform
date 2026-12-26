@@ -26,10 +26,13 @@ export function PlanLessonRow({
   planId,
   lesson,
   showBook = false,
+  extra = null,
 }: {
   planId: string;
   lesson: LearningPlanLesson;
   showBook?: boolean;
+  /** One more fact for the caption, such as questions answered. */
+  extra?: string | null;
 }) {
   const { t } = useI18n();
   const formatMinutes = useFormatMinutes();
@@ -61,6 +64,7 @@ export function PlanLessonRow({
             lesson.chapter_title,
             t("plan.dayMinutes", { time: formatMinutes(lesson.estimated_minutes) }),
             lesson.done_source === "passed" ? t("plan.passed") : null,
+            extra,
           ]
             .filter(Boolean)
             .join(" · ")}
