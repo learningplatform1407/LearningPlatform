@@ -23,6 +23,7 @@ import { getApiClient } from "@/lib/api-client";
 import { useI18n } from "@/lib/i18n";
 import { fontSizes, fontWeights, spacing } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-context";
+import { TodaySummary } from "@/lib/plan-today";
 import { LabelCaps } from "@/lib/ui/primitives";
 
 // The mobile side of learning plans: the shared query, ticking, and the
@@ -32,6 +33,15 @@ import { LabelCaps } from "@/lib/ui/primitives";
 
 export const ACTIVE_PLAN_KEY = ["learning-plan", "active"] as const;
 export const PLAN_HISTORY_KEY = ["learning-plans"] as const;
+export const PLAN_TODAY_KEY = ["learning-plan", "today"] as const;
+
+/** Today's checklist: review, then the plan's lessons for today. */
+export function usePlanToday() {
+  return useQuery({
+    queryKey: PLAN_TODAY_KEY,
+    queryFn: () => getApiClient().getPlanToday(),
+  });
+}
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -102,6 +112,9 @@ export function useSetLessonDone() {
     onError: (_error, _variables, context) => {
       if (context?.previous) queryClient.setQueryData(ACTIVE_PLAN_KEY, context.previous);
     },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: PLAN_TODAY_KEY });
+    },
     onSuccess: (plan) => {
       queryClient.setQueryData<ActiveLearningPlan>(ACTIVE_PLAN_KEY, (current) => ({
         today: current?.today ?? plan.today,
@@ -148,10 +161,13 @@ export function PlanLessonRow({
   planId,
   lesson,
   showBook = false,
+  extra = null,
 }: {
   planId: string;
   lesson: LearningPlanLesson;
   showBook?: boolean;
+  /** One more fact for the caption, such as questions answered. */
+  extra?: string | null;
 }) {
   const { t } = useI18n();
   const styles = useStyles();
@@ -186,6 +202,7 @@ export function PlanLessonRow({
             lesson.chapter_title,
             t("plan.dayMinutes", { time: formatMinutes(lesson.estimated_minutes) }),
             lesson.done_source === "passed" ? t("plan.passed") : null,
+            extra,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -335,6 +352,7 @@ export function TodaysPlanCard() {
   const styles = useStyles();
   const planTitle = usePlanTitle();
   const active = useActivePlan();
+  const today = usePlanToday();
   const plan = active.data?.plan;
   if (!plan) return null;
 
@@ -350,6 +368,7 @@ export function TodaysPlanCard() {
           <Text style={styles.link}>{t("plan.hubOpen")}</Text>
         </Pressable>
       </View>
+      {today.data?.plan_id === plan.id && <TodaySummary today={today.data} />}
       {lessons.length > 0 ? (
         lessons.map((lesson) => (
           <PlanLessonRow

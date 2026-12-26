@@ -4,15 +4,16 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.books.models import Book
 from app.chapters.models import Chapter
 from app.common.errors import ApiError
-from app.documents.models import Document, DocumentVersion
+from app.documents.models import Document, DocumentVersion, LecturePdf
 from app.learning_plans.constants import (
+    ESTIMATE_VERSION,
     HEAVY_LOAD_FACTOR,
     MAX_PLAN_DAYS,
     MAX_PLANS_LISTED,
@@ -70,6 +71,52 @@ def _no_study_days() -> ApiError:
 # --- choosing lessons -------------------------------------------------------
 
 
+def _pdf_pages(db: Session, document_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """Each lesson's ready lecture PDF's page count, for the estimate."""
+    if not document_ids:
+        return {}
+    rows = db.execute(
+        select(LecturePdf.document_id, func.max(LecturePdf.page_count))
+        .where(LecturePdf.document_id.in_(document_ids), LecturePdf.status == "ready")
+        .group_by(LecturePdf.document_id)
+    ).tuples()
+    return {document_id: pages or 0 for document_id, pages in rows}
+
+
+def _estimates(
+    db: Session, rows: list[Any], question_counts: dict[uuid.UUID, int]
+) -> dict[uuid.UUID, int]:
+    """Minutes per lesson, from rows carrying `id` and `extracted_content`."""
+    pages = _pdf_pages(db, [row.id for row in rows])
+    return {
+        row.id: estimate_minutes(
+            _as_dict(row.extracted_content), question_counts.get(row.id, 0), pages.get(row.id, 0)
+        )
+        for row in rows
+    }
+
+
+def _reestimate(db: Session, user_id: uuid.UUID, plan: LearningPlan) -> None:
+    """A plan made under an older estimate takes the current one. Its days
+    stay as they are; its own pace is scaled by the same factor, so the
+    status ("heavy" and so on) still compares like with like."""
+    lessons = _plan_lessons(db, plan.id)
+    rows = db.execute(
+        select(Document.id, DocumentVersion.extracted_content)
+        .outerjoin(DocumentVersion, DocumentVersion.id == Document.current_version_id)
+        .where(Document.id.in_([lesson.document_id for lesson in lessons]))
+    ).all()
+    question_counts, _ = get_lesson_pass_state(db, user_id)
+    minutes = _estimates(db, list(rows), question_counts)
+    before = sum(lesson.estimated_minutes for lesson in lessons)
+    for lesson in lessons:
+        lesson.estimated_minutes = minutes.get(lesson.document_id, lesson.estimated_minutes)
+    after = sum(lesson.estimated_minutes for lesson in lessons)
+    if before:
+        plan.base_daily_minutes = plan.base_daily_minutes * after / before
+    plan.estimate_version = ESTIMATE_VERSION
+
+
 def _resolve_lessons(
     db: Session, user_id: uuid.UUID, request: LearningPlanRequest
 ) -> tuple[list[_Lesson], int]:
@@ -107,6 +154,7 @@ def _resolve_lessons(
     rows = sorted(rows, key=lambda row: chapter_order[row.chapter_id])  # stable
 
     question_counts, passed = get_lesson_pass_state(db, user_id)
+    minutes = _estimates(db, list(rows), question_counts)
     by_book: list[list[_Lesson]] = [[] for _ in book_ids]
     skipped = 0
     for row in rows:
@@ -122,9 +170,7 @@ def _resolve_lessons(
                 book_title=book_titles[chapter.book_id],
                 chapter_id=row.chapter_id,
                 chapter_title=chapter.title,
-                minutes=estimate_minutes(
-                    _as_dict(row.extracted_content), question_counts.get(row.id, 0)
-                ),
+                minutes=minutes[row.id],
             )
         )
     if request.book_order == BookOrder.PARALLEL:
@@ -283,6 +329,7 @@ def create_plan(
         weekdays=weekdays_mask(request.weekdays),
         skip_passed=request.skip_passed,
         base_daily_minutes=sum(lesson.minutes for lesson in lessons) / len(set(dates)),
+        estimate_version=ESTIMATE_VERSION,
         status=PlanStatus.ACTIVE,
         created_at=now,
     )
@@ -340,6 +387,9 @@ def get_active_plan(
     plan = _active(db, user_id)
     if plan is None:
         return None
+    if plan.estimate_version < ESTIMATE_VERSION:
+        _reestimate(db, user_id, plan)
+        db.commit()
     lessons = _plan_lessons(db, plan.id)
     if not lessons:
         # Every lesson's gone from the library, books and all: nothing to follow.

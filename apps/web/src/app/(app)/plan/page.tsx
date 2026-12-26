@@ -31,9 +31,11 @@ import {
   todayOf,
   useActivePlan,
   useFormatMinutes,
+  usePlanToday,
 } from "@/lib/use-learning-plan";
 
 import { PlanLessonRow, PlanSchedule, WeekStrip } from "./plan-parts";
+import { TodayList } from "./today-list";
 
 /** Saves an edit or an extension and puts the result in the cache. */
 function useUpdatePlan(planId: string) {
@@ -90,7 +92,52 @@ function StatusNote({ plan }: { plan: LearningPlan }) {
   );
 }
 
+/** Today's checklist, from `/active/today`; until it arrives (or if it
+ * fails) the plan's own lessons for today, so the page never goes blank. */
 function Today({ plan }: { plan: LearningPlan }) {
+  const { t, language } = useI18n();
+  const today = usePlanToday();
+  const next = plan.days.find((day) => day.date > plan.today);
+  const isStudyDay = plan.weekdays.includes(weekdayOf(plan.today));
+  if (today.data && today.data.plan_id === plan.id) {
+    return (
+      <TodayList
+        today={today.data}
+        planId={plan.id}
+        showBook={plan.books.length > 1}
+        empty={
+          <>
+            {isStudyDay ? t("plan.noMoreLessons") : t("plan.restDay")}{" "}
+            {next && t("plan.nextStudyDay", { date: formatPlanDay(next.date, language) })}
+            <StudyAhead plan={plan} />
+          </>
+        }
+      />
+    );
+  }
+  return <PlainToday plan={plan} />;
+}
+
+/** The next lesson not done, once today's are. */
+function StudyAhead({ plan }: { plan: LearningPlan }) {
+  const { t } = useI18n();
+  const { lessons } = todayOf(plan);
+  const ahead = plan.days
+    .filter((day) => day.date > plan.today)
+    .flatMap((day) => day.lessons)
+    .find((lesson) => !lesson.done);
+  if (!ahead || !lessons.every((lesson) => lesson.done)) return null;
+  return (
+    <Link
+      href={`/learn/${ahead.document_id}`}
+      className="mt-xs block text-toc font-bold text-accent action-link"
+    >
+      {t("plan.studyAhead", { title: ahead.title })}
+    </Link>
+  );
+}
+
+function PlainToday({ plan }: { plan: LearningPlan }) {
   const { t, language } = useI18n();
   const { lessons } = todayOf(plan);
   const isStudyDay = plan.weekdays.includes(weekdayOf(plan.today));
@@ -239,6 +286,8 @@ function ActivePlan({ plan }: { plan: LearningPlan }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [confirmAbandon, setConfirmAbandon] = useState(false);
+  // The whole schedule waits behind a button: today and the week come first.
+  const [showSchedule, setShowSchedule] = useState(false);
   const abandon = useMutation({
     mutationFn: () => getBrowserApiClient().abandonLearningPlan(plan.id),
     onSuccess: () => {
@@ -296,10 +345,24 @@ function ActivePlan({ plan }: { plan: LearningPlan }) {
       <Today plan={plan} />
 
       <section aria-labelledby="plan-schedule" className="mt-xl border-t border-border pt-md">
-        <h2 id="plan-schedule" className="label-caps m-0">
-          {t("plan.schedule")}
-        </h2>
-        <PlanSchedule days={plan.days} today={plan.today} planId={plan.id} />
+        <div className="flex items-baseline justify-between gap-sm">
+          <h2 id="plan-schedule" className="label-caps m-0">
+            {t("plan.schedule")}
+          </h2>
+          <Button
+            variant="ghost"
+            aria-expanded={showSchedule}
+            aria-controls="plan-schedule-days"
+            onClick={() => setShowSchedule(!showSchedule)}
+          >
+            {showSchedule ? t("plan.todayList.hideSchedule") : t("plan.todayList.showSchedule")}
+          </Button>
+        </div>
+        {showSchedule && (
+          <div id="plan-schedule-days">
+            <PlanSchedule days={plan.days} today={plan.today} planId={plan.id} />
+          </div>
+        )}
       </section>
 
       {editing && <EditPlan plan={plan} open onClose={() => setEditing(false)} />}

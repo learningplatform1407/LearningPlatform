@@ -84,10 +84,20 @@ def test_a_single_day_takes_everything() -> None:
     assert spread([5, 50, 5], [TODAY]) == [TODAY, TODAY, TODAY]
 
 
-def test_the_estimate_reads_the_text_and_counts_questions() -> None:
+def test_the_estimate_is_study_time_for_the_text_and_questions() -> None:
+    # 2000 words at 70 a minute, and five questions at a minute and a half.
     content = {"blocks": [{"type": "paragraph", "text": "word " * 2000}]}
-    assert estimate_minutes(content, question_count=5) == 15
+    assert estimate_minutes(content, question_count=5) == 36
     assert estimate_minutes(None, question_count=0) == 5
+
+
+def test_a_pdf_counts_its_pages_when_they_come_to_more_than_its_words() -> None:
+    # Slides: little text once extracted, so 12 pages at 2 minutes each.
+    slides = {"blocks": [{"type": "paragraph", "text": "word " * 140}]}
+    assert estimate_minutes(slides, question_count=0, pdf_pages=12) == 24
+    # A dense text with a short PDF: the words win.
+    dense = {"blocks": [{"type": "paragraph", "text": "word " * 2100}]}
+    assert estimate_minutes(dense, question_count=0, pdf_pages=3) == 30
 
 
 def test_interleaving_keeps_each_books_order_and_pace() -> None:
@@ -298,7 +308,8 @@ def test_estimates_come_from_the_lesson_text(
 
     body = act_as(learner).post("/v1/learning-plans/preview", json=_body(library)).json()
 
-    assert body["days"][0]["lessons"][0]["estimated_minutes"] == 20
+    # 4000 words at 70 a minute.
+    assert body["days"][0]["lessons"][0]["estimated_minutes"] == 57
 
 
 @pytest.mark.parametrize(

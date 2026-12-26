@@ -89,6 +89,12 @@ export function useDailyQuestionContext(): DailyQuestionState {
   return state;
 }
 
+/** The same, or null outside the provider (a screen rendered on its own,
+ * as in a test), for callers that can do without the sheet. */
+export function useOptionalDailyQuestionContext(): DailyQuestionState | null {
+  return useContext(DailyQuestionContext);
+}
+
 function dayAccessibilityLabel(
   { t, language }: Translator,
   date: string,

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -39,6 +39,11 @@ class QuestionProgress(Base):
     points_awarded: Mapped[int] = mapped_column(Integer)
     points_possible: Mapped[int] = mapped_column(Integer)
     attempt_count: Mapped[int] = mapped_column(Integer, default=1)
+    # A question to repeat (the plan's "Today", a "repeat" quiz): one the
+    # learner has missed (answered wrong or partly right) and not since got
+    # right twice in a row.
+    missed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    correct_streak: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Python-stamped, not server_default: SQLite's CURRENT_TIMESTAMP is
     # second-granularity and ties break ordering, the same reason
     # record_lesson_view timestamps in Python.

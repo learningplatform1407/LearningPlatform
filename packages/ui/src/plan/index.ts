@@ -120,6 +120,94 @@ export function splitMinutes(minutes: number): { hours: number; minutes: number 
   return { hours: Math.floor(rounded / 60), minutes: rounded % 60 };
 }
 
+/** A total time as people say it: to the nearest 5 minutes, never less
+ * than 5 when there is anything at all. Estimates aren't exact, so "about
+ * 1 h 20 min" rather than "1 h 17 min". */
+export function roundToFive(minutes: number): number {
+  if (minutes <= 0) return 0;
+  return Math.max(5, Math.round(minutes / 5) * 5);
+}
+
+/** The shape of one "Today" item that these helpers read (the API's
+ * `PlanTodayItem`, without depending on @lp/contracts). */
+export interface TodayItemLike {
+  kind: "daily_question" | "flashcards" | "review_words" | "repeat_questions" | "quiz" | "lesson";
+  document_id: string | null;
+  document_ids: readonly string[];
+  minutes: number;
+  done: boolean;
+}
+
+/** How far today has got: items left and done, the time left (rounded
+ * for saying), and the share done for a ring. */
+export function todayProgress(items: readonly TodayItemLike[]): {
+  left: number;
+  done: number;
+  total: number;
+  minutesLeft: number;
+  percent: number;
+} {
+  const open = items.filter((item) => !item.done);
+  const done = items.length - open.length;
+  return {
+    left: open.length,
+    done,
+    total: items.length,
+    minutesLeft: roundToFive(open.reduce((sum, item) => sum + item.minutes, 0)),
+    percent: items.length ? Math.round((done / items.length) * 100) : 0,
+  };
+}
+
+/** What doing an item means: a page to open, the question of the day's
+ * overlay, or a quiz to start (then opened on the Exams page). Routes are
+ * the same on web and mobile. */
+export type TodayAction =
+  | { type: "open"; href: string }
+  | { type: "daily_question" }
+  | { type: "quiz"; focus: "all" | "repeat"; documentIds: string[] };
+
+export function todayAction(item: TodayItemLike): TodayAction {
+  switch (item.kind) {
+    case "daily_question":
+      return { type: "daily_question" };
+    case "flashcards":
+      return { type: "open", href: `/learn/${item.document_id}?tab=flashcards` };
+    case "review_words":
+      return { type: "open", href: `/learn/${item.document_id}?tab=review` };
+    case "repeat_questions":
+      return { type: "quiz", focus: "repeat", documentIds: [...item.document_ids] };
+    case "quiz":
+      return { type: "quiz", focus: "all", documentIds: [...item.document_ids] };
+    case "lesson":
+      return { type: "open", href: `/learn/${item.document_id}` };
+  }
+}
+
+/** The quiz a "Today" quiz item starts. */
+export function todayQuizRequest(
+  action: Extract<TodayAction, { type: "quiz" }>,
+  count: number,
+): {
+  document_ids: string[];
+  question_count: number;
+  reveal_mode: "immediate";
+  focus: "all" | "repeat";
+  source: "plan_today";
+} {
+  return {
+    document_ids: action.documentIds,
+    question_count: Math.max(1, count),
+    reveal_mode: "immediate",
+    focus: action.focus,
+    source: "plan_today",
+  };
+}
+
+/** The item "Start" opens: the first one not done. */
+export function nextTodayItem<T extends TodayItemLike>(items: readonly T[]): T | undefined {
+  return items.find((item) => !item.done);
+}
+
 /** A plan's books as one title: "Psychology", "Psychology and Biology",
  * "Psychology, Biology and 2 more". */
 export function formatBookList(titles: readonly string[], t: Translator["t"]): string {

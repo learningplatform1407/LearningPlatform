@@ -10,6 +10,8 @@ const mockSetPlanLessonDone = jest.fn();
 const mockUpdateLearningPlan = jest.fn();
 const mockAbandonLearningPlan = jest.fn();
 const mockPush = jest.fn();
+const mockGetPlanToday = jest.fn();
+const mockStartQuizSession = jest.fn();
 
 jest.mock("@/lib/api-client", () => ({
   getApiClient: () => ({
@@ -18,6 +20,8 @@ jest.mock("@/lib/api-client", () => ({
     setPlanLessonDone: mockSetPlanLessonDone,
     updateLearningPlan: mockUpdateLearningPlan,
     abandonLearningPlan: mockAbandonLearningPlan,
+    getPlanToday: mockGetPlanToday,
+    startQuizSession: mockStartQuizSession,
   }),
 }));
 
@@ -89,6 +93,97 @@ beforeEach(() => {
   mockUpdateLearningPlan.mockReset();
   mockAbandonLearningPlan.mockReset();
   mockPush.mockReset();
+  // Until a test says otherwise, today's list is still on its way.
+  mockGetPlanToday.mockReset().mockReturnValue(new Promise(() => {}));
+  mockStartQuizSession.mockReset();
+});
+
+function todayItem(over: Record<string, unknown>) {
+  return {
+    title: null,
+    document_id: null,
+    document_ids: [],
+    count: 1,
+    done: false,
+    lesson: null,
+    question_count: 0,
+    answered_count: 0,
+    ...over,
+  };
+}
+
+const TODAY_LIST = {
+  today: TODAY,
+  plan_id: "p1",
+  is_study_day: true,
+  items: [
+    todayItem({ kind: "daily_question", key: "daily_question", minutes: 2, done: true }),
+    todayItem({
+      kind: "flashcards",
+      key: "flashcards:d1",
+      title: "Attention",
+      document_id: "d1",
+      count: 12,
+      minutes: 2,
+    }),
+    todayItem({
+      kind: "repeat_questions",
+      key: "repeat_questions",
+      document_ids: ["d1", "d2"],
+      count: 4,
+      minutes: 6,
+    }),
+    todayItem({
+      kind: "lesson",
+      key: "lesson:d2",
+      title: "Memory",
+      document_id: "d2",
+      minutes: 36,
+      lesson: lesson("d2", "Memory"),
+      question_count: 5,
+      answered_count: 2,
+    }),
+  ],
+};
+
+test("today's checklist lists review first, then the lessons, with its time", async () => {
+  mockGetActiveLearningPlan.mockResolvedValue({ today: TODAY, plan: makePlan() });
+  mockGetPlanToday.mockResolvedValue(TODAY_LIST);
+  renderScreen();
+
+  expect(await screen.findByText("3 tasks · about 45 min")).toBeTruthy();
+  expect(screen.getByLabelText("1 of 4 done")).toBeTruthy();
+  expect(screen.getByText("12 flashcards · Attention")).toBeTruthy();
+  expect(screen.getByText("Repeat 4 questions you got wrong")).toBeTruthy();
+  expect(screen.getByText(/2 of 5 questions answered/)).toBeTruthy();
+  // The week stays on top; the whole schedule waits behind a button.
+  expect(screen.getByLabelText("Mon, Oct 12: done")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Show the whole schedule" })).toBeTruthy();
+  expect(screen.queryByText("Language")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "Show the whole schedule" }));
+  expect(screen.getByText("Language")).toBeTruthy();
+});
+
+test("an item opens where it is done, and a quiz item starts its quiz", async () => {
+  mockGetActiveLearningPlan.mockResolvedValue({ today: TODAY, plan: makePlan() });
+  mockGetPlanToday.mockResolvedValue(TODAY_LIST);
+  mockStartQuizSession.mockResolvedValue({ id: "s1" });
+  renderScreen();
+
+  fireEvent.press(await screen.findByRole("button", { name: "Continue" }));
+  expect(mockPush).toHaveBeenLastCalledWith("/learn/d1?tab=flashcards");
+
+  fireEvent.press(screen.getByRole("button", { name: "Repeat 4 questions you got wrong" }));
+  await waitFor(() =>
+    expect(mockStartQuizSession).toHaveBeenCalledWith({
+      document_ids: ["d1", "d2"],
+      question_count: 4,
+      reveal_mode: "immediate",
+      focus: "repeat",
+      source: "plan_today",
+    }),
+  );
+  await waitFor(() => expect(mockPush).toHaveBeenLastCalledWith("/exams"));
 });
 
 test("with no plan, it invites making one", async () => {

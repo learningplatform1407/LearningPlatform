@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -48,11 +49,17 @@ def read_available_count(
     chapter_ids: list[UUID] = Query(default_factory=list),
     document_ids: list[UUID] = Query(default_factory=list),
     tag_ids: list[UUID] = Query(default_factory=list),
-    _user: AuthenticatedUser = Depends(get_current_user),
+    focus: Literal["all", "repeat"] = Query(default="all"),
+    user: AuthenticatedUser = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AvailableCountResponse:
     resolved = resolve_topic_documents(db, chapter_ids=chapter_ids, document_ids=document_ids)
-    count = available_count(db, document_ids=resolved, tag_ids=tag_ids)
+    count = available_count(
+        db,
+        document_ids=resolved,
+        tag_ids=tag_ids,
+        repeat_for=user.id if focus == "repeat" else None,
+    )
     return AvailableCountResponse(available=count)
 
 

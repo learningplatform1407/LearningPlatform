@@ -4,9 +4,10 @@ import { formatPlanDay, formatPlanTitle, weekdayOf } from "@lp/ui";
 import Link from "next/link";
 
 import { useI18n } from "@/lib/i18n";
-import { todayOf, useActivePlan } from "@/lib/use-learning-plan";
+import { todayOf, useActivePlan, usePlanToday } from "@/lib/use-learning-plan";
 
 import { PlanLessonRow } from "./plan-parts";
+import { TodaySummary } from "./today-list";
 
 /** The Learn hub's "Today's plan": the day's lessons with their ticks, or
  * when the next study day is. Nothing at all without an active plan -- the
@@ -14,6 +15,7 @@ import { PlanLessonRow } from "./plan-parts";
 export function TodaysPlanCard() {
   const { t, language } = useI18n();
   const active = useActivePlan();
+  const today = usePlanToday();
   const plan = active.data?.plan;
   if (!plan) return null;
 
@@ -31,6 +33,7 @@ export function TodaysPlanCard() {
           {t("plan.hubOpen")}
         </Link>
       </div>
+      {today.data?.plan_id === plan.id && <TodaySummary today={today.data} />}
       {lessons.length > 0 ? (
         <ul className="m-0 mt-xs list-none p-0">
           {lessons.map((lesson) => (

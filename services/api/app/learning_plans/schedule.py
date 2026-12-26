@@ -9,7 +9,12 @@ from collections.abc import Iterable
 from datetime import date, timedelta
 from typing import Any
 
-from app.learning_plans.constants import MIN_LESSON_MINUTES, MINUTES_PER_QUESTION, WORDS_PER_MINUTE
+from app.learning_plans.constants import (
+    MIN_LESSON_MINUTES,
+    MINUTES_PER_PDF_PAGE,
+    MINUTES_PER_QUESTION,
+    WORDS_PER_MINUTE,
+)
 
 
 def weekdays_mask(weekdays: Iterable[int]) -> int:
@@ -102,9 +107,13 @@ def _words(node: Any) -> int:
     return 0
 
 
-def estimate_minutes(extracted_content: dict[str, Any] | None, question_count: int) -> int:
-    """About how long a lesson takes: reading its text, then its questions."""
+def estimate_minutes(
+    extracted_content: dict[str, Any] | None, question_count: int, pdf_pages: int = 0
+) -> int:
+    """About how long studying a lesson takes: its text at study pace, or
+    its PDF's pages if that comes to more, then its questions."""
     reading = _words(extracted_content) / WORDS_PER_MINUTE if extracted_content else 0
+    reading = max(reading, pdf_pages * MINUTES_PER_PDF_PAGE)
     return max(MIN_LESSON_MINUTES, round(reading + question_count * MINUTES_PER_QUESTION))
 
 

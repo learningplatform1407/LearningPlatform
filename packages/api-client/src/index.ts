@@ -62,6 +62,7 @@ import type {
   Challenge,
   ChallengeCreateRequest,
   ActiveLearningPlan,
+  PlanToday,
   LearningPlan,
   LearningPlanCreateRequest,
   LearningPlanPreview,
@@ -127,6 +128,11 @@ export interface QuizSessionCreateRequest {
   question_count: number;
   duration_seconds?: number | null;
   reveal_mode: "immediate" | "on_finish";
+  /** "repeat": only the questions to repeat (missed, not since right twice
+   * in a row), the longest-ago answered first. */
+  focus?: "all" | "repeat";
+  /** What started it: the plan's "Today" list ticks its quizzes off by it. */
+  source?: "plan_today" | null;
 }
 
 /** A graded question with its answer key revealed — no session position. */
@@ -689,6 +695,7 @@ export function createApiClient(config: ApiClientConfig) {
     /** The institution's today, and the active plan or null, caught up with
      * the calendar first. */
     getActiveLearningPlan: () => request<ActiveLearningPlan>("/v1/learning-plans/active"),
+    getPlanToday: () => request<PlanToday>("/v1/learning-plans/active/today"),
     listLearningPlans: () => request<LearningPlanSummary[]>("/v1/learning-plans"),
     updateLearningPlan: (id: string, data: LearningPlanUpdateRequest) =>
       request<LearningPlan>(`/v1/learning-plans/${id}`, {

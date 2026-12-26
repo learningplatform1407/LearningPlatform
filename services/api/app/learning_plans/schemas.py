@@ -10,6 +10,7 @@ from app.learning_plans.constants import (
     DoneSource,
     PlanStatus,
     ScheduleStatus,
+    TodayKind,
 )
 
 
@@ -131,6 +132,35 @@ class LearningPlanResponse(BaseModel):
     created_at: datetime
     finished_at: datetime | None
     days: list[PlanDayResponse]
+
+
+class PlanTodayItem(BaseModel):
+    """One thing to do today. `count` is cards, questions or 1; `minutes`
+    is what it takes (0 for a review list already worked through). A
+    lesson carries its plan row and question progress; a quiz carries the
+    lessons it draws from (`document_ids`)."""
+
+    kind: TodayKind
+    key: str
+    title: str | None = None
+    document_id: UUID | None = None
+    document_ids: list[UUID] = Field(default_factory=list)
+    count: int
+    minutes: int
+    done: bool
+    lesson: PlanLessonResponse | None = None
+    question_count: int = 0
+    answered_count: int = 0
+
+
+class PlanTodayResponse(BaseModel):
+    """Today's checklist: review first, then the plan's lessons. Without an
+    active plan it still lists review (`plan_id` null)."""
+
+    today: date
+    plan_id: UUID | None
+    is_study_day: bool
+    items: list[PlanTodayItem]
 
 
 class ActiveLearningPlanResponse(BaseModel):

@@ -73,6 +73,12 @@ export function useDailyQuestionContext(): DailyQuestionState {
   return state;
 }
 
+/** The same, or null outside the provider (a page rendered on its own, as
+ * in a test), for callers that can do without the overlay. */
+export function useOptionalDailyQuestionContext(): DailyQuestionState | null {
+  return useContext(DailyQuestionContext);
+}
+
 /** "Question of the day" for today, the date itself for any other day. */
 export function dayTitle(
   { t, language }: Translator,

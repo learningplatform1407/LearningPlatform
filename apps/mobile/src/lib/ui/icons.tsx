@@ -95,6 +95,14 @@ export const MarginsIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const ClozeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <Path d="M4 9h5M15 9h5" />
+    <Path d="M9.5 15.5h5" strokeWidth={2.4} />
+    <Path d="M11 6.5v5M13 6.5v5" strokeDasharray="2 2" />
+  </Icon>
+);
+
 export const UndoIcon = (p: IconProps) => (
   <Icon {...p}>
     <Path d="M9 14L4 9l5-5" />

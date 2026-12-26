@@ -8,9 +8,6 @@ from app.questions.schemas import QuestionRevealResponse
 
 
 class QuizSessionCreateRequest(BaseModel):
-    # `outcomes` (re-quiz from weak questions) is deferred to QUIZ-14, which
-    # needs the `question_progress` table from QUIZ-12 — not built yet.
-    #
     # question_count and duration_seconds are deliberately NOT bounded with
     # Field(ge=..., le=...): that reports out-of-range as Pydantic's
     # automatic 422 validation_error, and §7.2/§7.4 pin it as a 400
@@ -24,6 +21,13 @@ class QuizSessionCreateRequest(BaseModel):
     question_count: int
     duration_seconds: int | None = None
     reveal_mode: Literal["immediate", "on_finish"]
+    # "repeat": only the questions this learner has to repeat -- missed and
+    # not since got right twice in a row -- the longest-ago answered first,
+    # rather than a random draw (QUIZ-14).
+    focus: Literal["all", "repeat"] = "all"
+    # What started it, kept in the session's filter: the plan's "Today" list
+    # ticks its quiz off by it.
+    source: Literal["plan_today"] | None = None
 
 
 class QuestionInSessionResponse(BaseModel):

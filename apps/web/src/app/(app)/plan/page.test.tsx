@@ -13,6 +13,11 @@ const listLearningPlans = vi.fn();
 const setPlanLessonDone = vi.fn();
 const updateLearningPlan = vi.fn();
 const abandonLearningPlan = vi.fn();
+const getPlanToday = vi.fn();
+const startQuizSession = vi.fn();
+const push = vi.fn();
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 vi.mock("@/lib/api-client.browser", () => ({
   getBrowserApiClient: () => ({
@@ -21,6 +26,8 @@ vi.mock("@/lib/api-client.browser", () => ({
     setPlanLessonDone,
     updateLearningPlan,
     abandonLearningPlan,
+    getPlanToday,
+    startQuizSession,
   }),
 }));
 
@@ -89,6 +96,112 @@ beforeEach(() => {
   setPlanLessonDone.mockReset();
   updateLearningPlan.mockReset();
   abandonLearningPlan.mockReset();
+  // Until a test says otherwise, today's list is still on its way, and the
+  // page shows the plan's own lessons for today.
+  getPlanToday.mockReset().mockReturnValue(new Promise(() => {}));
+  startQuizSession.mockReset();
+  push.mockReset();
+});
+
+function todayItem(over: Record<string, unknown>) {
+  return {
+    title: null,
+    document_id: null,
+    document_ids: [],
+    count: 1,
+    done: false,
+    lesson: null,
+    question_count: 0,
+    answered_count: 0,
+    ...over,
+  };
+}
+
+const TODAY_LIST = {
+  today: TODAY,
+  plan_id: "p1",
+  is_study_day: true,
+  items: [
+    todayItem({ kind: "daily_question", key: "daily_question", minutes: 2, done: true }),
+    todayItem({
+      kind: "flashcards",
+      key: "flashcards:d1",
+      title: "Attention",
+      document_id: "d1",
+      count: 12,
+      minutes: 2,
+    }),
+    todayItem({
+      kind: "repeat_questions",
+      key: "repeat_questions",
+      document_ids: ["d1", "d2"],
+      count: 4,
+      minutes: 6,
+    }),
+    todayItem({
+      kind: "lesson",
+      key: "lesson:d2",
+      title: "Memory",
+      document_id: "d2",
+      minutes: 36,
+      lesson: lesson("d2", "Memory"),
+      question_count: 5,
+      answered_count: 2,
+    }),
+  ],
+};
+
+test("today's checklist lists review first, then the lessons, with its time", async () => {
+  getActiveLearningPlan.mockResolvedValue({ today: TODAY, plan: makePlan() });
+  getPlanToday.mockResolvedValue(TODAY_LIST);
+  renderPage();
+
+  // Three left: 2 + 6 + 36 minutes, said to the nearest five.
+  expect(await screen.findByText("3 tasks · about 45 min")).toBeInTheDocument();
+  const today = screen.getByRole("region", { name: /Today/ });
+  expect(within(today).getByRole("img", { name: "1 of 4 done" })).toBeInTheDocument();
+  const buttons = within(today)
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+  expect(buttons).toEqual([
+    "Continue",
+    "Question of the day",
+    "12 flashcards · Attention",
+    "Repeat 4 questions you got wrong",
+  ]);
+  expect(within(today).getByRole("link", { name: "Memory" })).toHaveAttribute("href", "/learn/d2");
+  expect(within(today).getByText(/2 of 5 questions answered/)).toBeInTheDocument();
+
+  // The week stays above the list; the whole schedule waits behind a button.
+  const week = screen.getByRole("list", { name: "This week" });
+  expect(week.compareDocumentPosition(today) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Show the whole schedule" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
+test("an item opens where it is done, and a quiz item starts its quiz", async () => {
+  getActiveLearningPlan.mockResolvedValue({ today: TODAY, plan: makePlan() });
+  getPlanToday.mockResolvedValue(TODAY_LIST);
+  startQuizSession.mockResolvedValue({ id: "s1" });
+  const user = userEvent.setup();
+  renderPage();
+
+  // "Continue" goes to the first item not done.
+  await user.click(await screen.findByRole("button", { name: "Continue" }));
+  const today = screen.getByRole("region", { name: /Today/ });
+  expect(push).toHaveBeenLastCalledWith("/learn/d1?tab=flashcards");
+
+  await user.click(within(today).getByRole("button", { name: "Repeat 4 questions you got wrong" }));
+  expect(startQuizSession).toHaveBeenCalledWith({
+    document_ids: ["d1", "d2"],
+    question_count: 4,
+    reveal_mode: "immediate",
+    focus: "repeat",
+    source: "plan_today",
+  });
+  await waitFor(() => expect(push).toHaveBeenLastCalledWith("/exams"));
 });
 
 test("with no plan, it invites making one", async () => {

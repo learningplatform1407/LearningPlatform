@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   daysBetween,
@@ -6,8 +6,14 @@ import {
   formatPlanTitle,
   formatPlanDay,
   groupByWeek,
+  nextTodayItem,
   planEndDate,
+  roundToFive,
   splitMinutes,
+  todayAction,
+  todayProgress,
+  todayQuizRequest,
+  type TodayItemLike,
   weekDates,
   weekdayOf,
   weekStart,
@@ -77,5 +83,62 @@ describe("formatPlanTitle", () => {
   test("is the learner's name for the plan, or else its books", () => {
     expect(formatPlanTitle({ name: "Exam prep", books }, t)).toBe("Exam prep");
     expect(formatPlanTitle({ name: null, books }, t)).toBe("Psychology and Biology");
+  });
+});
+
+describe("today's list", () => {
+  const item = (over: Partial<TodayItemLike>): TodayItemLike => ({
+    kind: "lesson",
+    document_id: "d1",
+    document_ids: [],
+    minutes: 10,
+    done: false,
+    ...over,
+  });
+
+  it("rounds a total to five minutes, five at the least", () => {
+    expect(roundToFive(0)).toBe(0);
+    expect(roundToFive(2)).toBe(5);
+    expect(roundToFive(77)).toBe(75);
+    expect(roundToFive(78)).toBe(80);
+  });
+
+  it("counts what is left, its time and the share done", () => {
+    const progress = todayProgress([
+      item({ minutes: 36 }),
+      item({ minutes: 2, done: true }),
+      item({ minutes: 8 }),
+    ]);
+    expect(progress).toEqual({ left: 2, done: 1, total: 3, minutesLeft: 45, percent: 33 });
+    expect(todayProgress([]).percent).toBe(0);
+  });
+
+  it("opens each kind where it is done", () => {
+    expect(todayAction(item({ kind: "flashcards" }))).toEqual({
+      type: "open",
+      href: "/learn/d1?tab=flashcards",
+    });
+    expect(todayAction(item({ kind: "review_words" }))).toEqual({
+      type: "open",
+      href: "/learn/d1?tab=review",
+    });
+    expect(todayAction(item({}))).toEqual({ type: "open", href: "/learn/d1" });
+    expect(todayAction(item({ kind: "daily_question" }))).toEqual({ type: "daily_question" });
+    const repeat = todayAction(item({ kind: "repeat_questions", document_ids: ["a"] }));
+    expect(repeat).toEqual({ type: "quiz", focus: "repeat", documentIds: ["a"] });
+    if (repeat.type !== "quiz") throw new Error("a quiz");
+    expect(todayQuizRequest(repeat, 4)).toEqual({
+      document_ids: ["a"],
+      question_count: 4,
+      reveal_mode: "immediate",
+      focus: "repeat",
+      source: "plan_today",
+    });
+  });
+
+  it("starts with the first item not done", () => {
+    const items = [item({ done: true, document_id: "a" }), item({ document_id: "b" })];
+    expect(nextTodayItem(items)?.document_id).toBe("b");
+    expect(nextTodayItem([items[0]!])).toBeUndefined();
   });
 });

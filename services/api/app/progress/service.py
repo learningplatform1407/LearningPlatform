@@ -33,6 +33,27 @@ from app.questions.constants import QuestionStatus
 from app.questions.grading import grade_answer
 from app.questions.models import Question
 
+# Got right this many times in a row, a missed question is learned again and
+# leaves the "to repeat" list.
+REPEAT_UNTIL_STREAK = 2
+
+
+def _update(
+    row: QuestionProgress, outcome: str, points_awarded: int, points_possible: int, now: datetime
+) -> None:
+    row.outcome = outcome
+    row.points_awarded = points_awarded
+    row.points_possible = points_possible
+    row.attempt_count += 1
+    row.last_answered_at = now
+    if outcome == "correct":
+        row.correct_streak = (row.correct_streak or 0) + 1
+        if row.correct_streak >= REPEAT_UNTIL_STREAK:
+            row.missed = False
+    else:
+        row.correct_streak = 0
+        row.missed = True
+
 
 def _record_attempt(
     db: Session,
@@ -46,11 +67,7 @@ def _record_attempt(
 ) -> None:
     existing = db.get(QuestionProgress, (user_id, question_id))
     if existing is not None:
-        existing.outcome = outcome
-        existing.points_awarded = points_awarded
-        existing.points_possible = points_possible
-        existing.attempt_count += 1
-        existing.last_answered_at = now
+        _update(existing, outcome, points_awarded, points_possible, now)
         return
 
     # Two answers racing on a first attempt both see no row. Postgres blocks
@@ -68,6 +85,8 @@ def _record_attempt(
                 points_possible=points_possible,
                 attempt_count=1,
                 last_answered_at=now,
+                missed=outcome != "correct",
+                correct_streak=1 if outcome == "correct" else 0,
             )
         )
         db.flush()
@@ -76,11 +95,7 @@ def _record_attempt(
         raced = db.get(QuestionProgress, (user_id, question_id))
         if raced is None:
             raise
-        raced.outcome = outcome
-        raced.points_awarded = points_awarded
-        raced.points_possible = points_possible
-        raced.attempt_count += 1
-        raced.last_answered_at = now
+        _update(raced, outcome, points_awarded, points_possible, now)
     else:
         savepoint.commit()
 
@@ -293,6 +308,16 @@ def get_lesson_pass_state(
         )
     }
     return totals, passed
+
+
+def get_lesson_question_progress(
+    db: Session, user_id: uuid.UUID, document_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, tuple[int, int]]:
+    """lesson -> (published questions, how many this learner has answered)."""
+    if not document_ids:
+        return {}
+    totals, answered, _, _ = _question_counts(db, user_id)
+    return {doc: (totals.get(doc, 0), answered.get(doc, 0)) for doc in document_ids}
 
 
 class QuestionTotals(NamedTuple):

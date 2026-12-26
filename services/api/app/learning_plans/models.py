@@ -69,6 +69,8 @@ class LearningPlan(Base):
     weekdays: Mapped[int] = mapped_column(SmallInteger)
     skip_passed: Mapped[bool] = mapped_column(default=True)
     base_daily_minutes: Mapped[float] = mapped_column(Float)
+    # Which time estimate the lessons were measured with (ESTIMATE_VERSION).
+    estimate_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     status: Mapped[str] = mapped_column(String, default=PlanStatus.ACTIVE)
     # The latest re-plan, for the one-day "lessons were moved" note.
     last_replan_date: Mapped[date | None] = mapped_column(Date, default=None)

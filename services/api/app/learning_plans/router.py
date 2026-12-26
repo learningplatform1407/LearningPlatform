@@ -15,6 +15,7 @@ from app.learning_plans.schemas import (
     LearningPlanResponse,
     LearningPlanSummaryResponse,
     LearningPlanUpdateRequest,
+    PlanTodayResponse,
 )
 from app.learning_plans.service import (
     abandon_plan,
@@ -25,6 +26,7 @@ from app.learning_plans.service import (
     set_lesson_done,
     update_plan,
 )
+from app.learning_plans.today import get_today
 from app.users.service import get_or_create_profile
 
 # Days are the institution's, through the question of the day's clock, so
@@ -65,6 +67,19 @@ def read_active(
     return ActiveLearningPlanResponse(
         today=clock.today, plan=get_active_plan(db, user.id, now=clock.now, today=clock.today)
     )
+
+
+@router.get("/active/today", response_model=PlanTodayResponse)
+def read_today(
+    user: AuthenticatedUser = Depends(get_current_user),
+    clock: Clock = Depends(get_clock),
+    db: Session = Depends(get_db),
+) -> PlanTodayResponse:
+    """What to study today: review (the question of the day, due flashcards
+    and review words, questions to repeat, a short quiz on recent lessons),
+    then the active plan's lessons for today. Review is listed without a
+    plan too."""
+    return get_today(db, user.id, now=clock.now, today=clock.today)
 
 
 @router.get("", response_model=list[LearningPlanSummaryResponse])

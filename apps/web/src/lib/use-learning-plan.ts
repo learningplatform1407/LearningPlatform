@@ -37,6 +37,16 @@ export function planErrorCode(error: unknown): string | null {
 export const ACTIVE_PLAN_KEY = ["learning-plan", "active"] as const;
 export const PLAN_HISTORY_KEY = ["learning-plans"] as const;
 
+export const PLAN_TODAY_KEY = ["learning-plan", "today"] as const;
+
+/** Today's checklist: review, then the plan's lessons for today. */
+export function usePlanToday() {
+  return useQuery({
+    queryKey: PLAN_TODAY_KEY,
+    queryFn: () => getBrowserApiClient().getPlanToday(),
+  });
+}
+
 /** Today and the active plan, shared by the Plan page, the Learn hub card and
  * the lesson reader through the query cache. */
 export function useActivePlan() {
@@ -88,6 +98,9 @@ export function useSetLessonDone() {
     onError: (_error, _variables, context) => {
       if (context?.previous) queryClient.setQueryData(ACTIVE_PLAN_KEY, context.previous);
     },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: PLAN_TODAY_KEY });
+    },
     onSuccess: (plan) => {
       queryClient.setQueryData<ActiveLearningPlan>(ACTIVE_PLAN_KEY, (current) => ({
         today: current?.today ?? plan.today,
@@ -99,7 +112,8 @@ export function useSetLessonDone() {
   });
 }
 
-/** "40 min", "1 h 20 min", "2 h". */
+/** "40 min", "1 h 20 min", "2 h": exactly, for one item's time. Totals go
+ * through `roundToFive` first. */
 export function useFormatMinutes(): (minutes: number) => string {
   const { t } = useI18n();
   return useCallback(

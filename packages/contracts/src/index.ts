@@ -27,6 +27,7 @@ import type {
   lessonSectionSchema,
   entitlementResponseSchema,
   activeLearningPlanSchema,
+  planTodaySchema,
   extractedContentSchema,
   learningPlanCreateRequestSchema,
   learningPlanPreviewSchema,
@@ -117,6 +118,9 @@ export type LearningPlanLesson = LearningPlanDay["lessons"][number];
 export type PlanBookOrder = LearningPlan["book_order"];
 export type LearningPlanSummary = z.infer<typeof learningPlanSummarySchema>;
 export type ActiveLearningPlan = z.infer<typeof activeLearningPlanSchema>;
+export type PlanToday = z.infer<typeof planTodaySchema>;
+export type PlanTodayItem = PlanToday["items"][number];
+export type PlanTodayKind = PlanTodayItem["kind"];
 export type EntitlementResponse = z.infer<typeof entitlementResponseSchema>;
 export type ExtractedContent = z.infer<typeof extractedContentSchema>;
 export type DocumentVersionResponse = z.infer<typeof documentVersionResponseSchema>;
